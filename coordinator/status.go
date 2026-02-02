@@ -52,7 +52,9 @@ func (c *Coordinator) GetWorkspaceStatus(ctx context.Context, ws *co.Workspace) 
 			rs.Error = err.Error()
 		} else {
 			dirty, err := repoObj.IsDirty(ctx)
-			if err == nil && dirty {
+			if err != nil {
+				rs.Error = err.Error()
+			} else if dirty {
 				rs.Dirty = true
 			}
 		}

@@ -64,6 +64,14 @@ func (c *Coordinator) CreateProject(ctx context.Context, ws *co.Workspace, name 
 	if parentProject != "" {
 		branchName = "co/" + parentProject + "--" + name
 	}
+	if baseBranch == "" {
+		for _, repo := range ws.Repositories {
+			if repo.DefaultBranch != "" {
+				baseBranch = repo.DefaultBranch
+				break
+			}
+		}
+	}
 
 	projectPath := filepath.Join(c.Store.ProjectsPath(ws.Name), name)
 

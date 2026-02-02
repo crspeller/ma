@@ -19,6 +19,7 @@ type mockRepository struct {
 	defaultBranch string
 	head          string
 	dirty         bool
+	isDirtyErr    error
 
 	worktrees map[string]struct{}
 	branches  map[string]struct{}
@@ -98,6 +99,9 @@ func (m *mockRepository) Head(ctx context.Context) (string, error) {
 }
 
 func (m *mockRepository) IsDirty(ctx context.Context) (bool, error) {
+	if m.isDirtyErr != nil {
+		return false, m.isDirtyErr
+	}
 	return m.dirty, nil
 }
 
@@ -312,6 +316,9 @@ func TestCreateProject(t *testing.T) {
 
 	if result.Project.Name != "feature-1" {
 		t.Errorf("expected project name 'feature-1', got %q", result.Project.Name)
+	}
+	if result.Project.BaseBranch != "main" {
+		t.Errorf("expected base branch 'main', got %q", result.Project.BaseBranch)
 	}
 	if len(result.FailedRepos) != 0 {
 		t.Errorf("expected no failed repos, got %v", result.FailedRepos)
@@ -663,6 +670,38 @@ func TestGetWorkspaceStatus(t *testing.T) {
 	}
 	if !repo2Status.Dirty {
 		t.Error("expected repo2 to be dirty")
+	}
+}
+
+func TestGetWorkspaceStatus_IsDirtyError(t *testing.T) {
+	ctx := context.Background()
+	store := newMockStore()
+	opener := newMockOpener()
+
+	repo1 := newMockRepository("/root/repo1", "main", "abc123")
+	repo1.isDirtyErr = errors.New("status check failed")
+	opener.addRepo(repo1)
+
+	ws := &co.Workspace{
+		Name:     "test-ws",
+		RootPath: "/root",
+		Repositories: []co.Repository{
+			{Name: "repo1", Path: "/root/repo1", DefaultBranch: "main"},
+		},
+	}
+
+	coord := New(store, opener)
+
+	status, err := coord.GetWorkspaceStatus(ctx, ws)
+	if err != nil {
+		t.Fatalf("GetWorkspaceStatus failed: %v", err)
+	}
+
+	if len(status.RepoStatuses) != 1 {
+		t.Fatalf("expected 1 repo status, got %d", len(status.RepoStatuses))
+	}
+	if status.RepoStatuses[0].Error != "status check failed" {
+		t.Errorf("expected status error to be set, got %q", status.RepoStatuses[0].Error)
 	}
 }
 
