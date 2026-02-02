@@ -28,13 +28,18 @@ Use --from to branch from an existing project instead.`,
 }
 
 var projectDeleteCmd = &cobra.Command{
-	Use:   "delete <name>",
-	Short: "Delete a project",
+	Use:     "delete [name]",
+	Aliases: []string{"remove", "rm"},
+	Short:   "Delete a project",
 	Long: `Delete a project by removing all worktrees and branches.
 
+If no name is given and you are in a project directory,
+deletes the current project.
+
 Use --force to delete even if there are uncommitted changes.`,
-	Args: cobra.ExactArgs(1),
-	RunE: runProjectDelete,
+	Args:              cobra.MaximumNArgs(1),
+	RunE:              runProjectDelete,
+	ValidArgsFunction: completeProjectNames,
 }
 
 var projectListCmd = &cobra.Command{
@@ -56,6 +61,11 @@ func init() {
 
 	projectCreateCmd.Flags().StringVar(&fromProject, "from", "", "Branch from an existing project")
 	projectDeleteCmd.Flags().BoolVar(&forceDelete, "force", false, "Force delete even with uncommitted changes")
+
+	// Register completion for --from flag
+	projectCreateCmd.RegisterFlagCompletionFunc("from", func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+		return completeProjectNames(cmd, args, toComplete)
+	})
 }
 
 func runProjectCreate(cmd *cobra.Command, args []string) error {
@@ -99,7 +109,6 @@ func runProjectCreate(cmd *cobra.Command, args []string) error {
 
 func runProjectDelete(cmd *cobra.Command, args []string) error {
 	ctx := context.Background()
-	projectName := args[0]
 
 	// Find workspace from current directory
 	cwd, err := os.Getwd()
@@ -110,6 +119,20 @@ func runProjectDelete(cmd *cobra.Command, args []string) error {
 	ws, err := coord.GetWorkspace(ctx, cwd)
 	if err != nil {
 		return fmt.Errorf("find workspace: %w", err)
+	}
+
+	// Determine project name from args or current directory
+	var projectName string
+	if len(args) > 0 {
+		projectName = args[0]
+	} else {
+		// Try to detect current project
+		_, name, _ := coord.GetCurrentProject(ctx, cwd)
+		projectName = name
+	}
+
+	if projectName == "" {
+		return fmt.Errorf("no project specified and not in a project directory")
 	}
 
 	// Delete project using coordinator

@@ -10,15 +10,19 @@ import (
 )
 
 var copyCmd = &cobra.Command{
-	Use:   "copy <project>",
+	Use:   "copy [project]",
 	Short: "Copy the copy_path from root repos to project",
 	Long: `Copy files specified by copy_path from each root repository to the corresponding
 project worktree.
 
 The copy_path is configured in the workspace and specifies a path relative to
-each repository root (e.g., "shared/config.yaml").`,
-	Args: cobra.ExactArgs(1),
-	RunE: runCopy,
+each repository root (e.g., "shared/config.yaml").
+
+If no project name is given and you are in a project directory,
+copies to the current project.`,
+	Args:              cobra.MaximumNArgs(1),
+	RunE:              runCopy,
+	ValidArgsFunction: completeProjectNames,
 }
 
 func init() {
@@ -27,7 +31,6 @@ func init() {
 
 func runCopy(cmd *cobra.Command, args []string) error {
 	ctx := context.Background()
-	projectName := args[0]
 
 	// Find workspace from current directory
 	cwd, err := os.Getwd()
@@ -38,6 +41,20 @@ func runCopy(cmd *cobra.Command, args []string) error {
 	ws, err := coord.GetWorkspace(ctx, cwd)
 	if err != nil {
 		return fmt.Errorf("find workspace: %w", err)
+	}
+
+	// Determine project name from args or current directory
+	var projectName string
+	if len(args) > 0 {
+		projectName = args[0]
+	} else {
+		// Try to detect current project
+		_, name, _ := coord.GetCurrentProject(ctx, cwd)
+		projectName = name
+	}
+
+	if projectName == "" {
+		return fmt.Errorf("no project specified and not in a project directory")
 	}
 
 	// Copy files using coordinator

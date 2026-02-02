@@ -312,3 +312,169 @@ func TestIntegration_PartialFailure(t *testing.T) {
 		t.Logf("Got expected warning about partial failure: %s", output)
 	}
 }
+
+func TestIntegration_CdCommand(t *testing.T) {
+	workspaceDir, coHome := setupTestEnv(t, "repo1")
+
+	// Initialize workspace and create project
+	_, _, _ = runCo(t, workspaceDir, coHome, "init", "test-ws")
+	_, _, _ = runCo(t, workspaceDir, coHome, "project", "create", "feature-1")
+
+	projectDir := filepath.Join(coHome, "projects", "test-ws", "feature-1")
+
+	t.Run("WithProjectName", func(t *testing.T) {
+		stdout, stderr, err := runCo(t, workspaceDir, coHome, "cd", "feature-1")
+		if err != nil {
+			t.Fatalf("co cd failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
+		}
+		if strings.TrimSpace(stdout) != projectDir {
+			t.Errorf("expected path %s, got %s", projectDir, strings.TrimSpace(stdout))
+		}
+	})
+
+	t.Run("FromProjectDir", func(t *testing.T) {
+		// Run from inside project directory
+		stdout, stderr, err := runCo(t, projectDir, coHome, "cd")
+		if err != nil {
+			t.Fatalf("co cd failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
+		}
+		if strings.TrimSpace(stdout) != projectDir {
+			t.Errorf("expected path %s, got %s", projectDir, strings.TrimSpace(stdout))
+		}
+	})
+}
+
+func TestIntegration_StatusFromProjectDir(t *testing.T) {
+	workspaceDir, coHome := setupTestEnv(t, "repo1")
+
+	// Initialize workspace and create project
+	_, _, _ = runCo(t, workspaceDir, coHome, "init", "test-ws")
+	_, _, _ = runCo(t, workspaceDir, coHome, "project", "create", "feature-1")
+
+	projectDir := filepath.Join(coHome, "projects", "test-ws", "feature-1")
+
+	// Run status from project directory (should show project status automatically)
+	stdout, stderr, err := runCo(t, projectDir, coHome, "status")
+	if err != nil {
+		t.Fatalf("co status failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
+	}
+
+	// Should show project status, not workspace status
+	if !strings.Contains(stdout, "Project: feature-1") {
+		t.Errorf("expected project status output, got: %s", stdout)
+	}
+}
+
+func TestIntegration_DeleteFromProjectDir(t *testing.T) {
+	workspaceDir, coHome := setupTestEnv(t, "repo1")
+
+	// Initialize workspace and create project
+	_, _, _ = runCo(t, workspaceDir, coHome, "init", "test-ws")
+	_, _, _ = runCo(t, workspaceDir, coHome, "project", "create", "feature-1")
+
+	projectDir := filepath.Join(coHome, "projects", "test-ws", "feature-1")
+
+	// Run delete from project directory without specifying name
+	stdout, stderr, err := runCo(t, projectDir, coHome, "project", "delete")
+	if err != nil {
+		t.Fatalf("co project delete failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
+	}
+
+	if !strings.Contains(stdout, "Deleted project 'feature-1'") {
+		t.Errorf("expected deletion confirmation, got: %s", stdout)
+	}
+
+	// Verify project directory removed
+	if _, err := os.Stat(projectDir); !os.IsNotExist(err) {
+		t.Error("expected project directory to be removed")
+	}
+}
+
+func TestIntegration_DeleteDirtyProject(t *testing.T) {
+	workspaceDir, coHome := setupTestEnv(t, "repo1")
+
+	// Initialize workspace and create project
+	_, _, _ = runCo(t, workspaceDir, coHome, "init", "test-ws")
+	_, _, _ = runCo(t, workspaceDir, coHome, "project", "create", "feature-1")
+
+	projectDir := filepath.Join(coHome, "projects", "test-ws", "feature-1")
+	worktreeDir := filepath.Join(projectDir, "repo1")
+
+	// Make the worktree dirty by creating an untracked file
+	dirtyFile := filepath.Join(worktreeDir, "dirty.txt")
+	if err := os.WriteFile(dirtyFile, []byte("dirty"), 0644); err != nil {
+		t.Fatalf("failed to create dirty file: %v", err)
+	}
+
+	// Try to delete without force - should fail
+	_, stderr, err := runCo(t, workspaceDir, coHome, "project", "delete", "feature-1")
+	if err == nil {
+		t.Fatal("expected delete to fail for dirty project")
+	}
+	if !strings.Contains(stderr, "uncommitted changes") && !strings.Contains(stderr, "dirty") {
+		t.Errorf("expected error about uncommitted changes, got: %s", stderr)
+	}
+
+	// Project should still exist
+	if _, statErr := os.Stat(projectDir); os.IsNotExist(statErr) {
+		t.Error("project directory should still exist")
+	}
+
+	// Delete with force - should succeed
+	stdout, stderr, err := runCo(t, workspaceDir, coHome, "project", "delete", "feature-1", "--force")
+	if err != nil {
+		t.Fatalf("co project delete --force failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
+	}
+
+	// Verify project directory removed
+	if _, statErr := os.Stat(projectDir); !os.IsNotExist(statErr) {
+		t.Error("expected project directory to be removed")
+	}
+}
+
+func TestIntegration_ProjectRemoveAlias(t *testing.T) {
+	workspaceDir, coHome := setupTestEnv(t, "repo1")
+
+	// Initialize workspace and create project
+	_, _, _ = runCo(t, workspaceDir, coHome, "init", "test-ws")
+	_, _, _ = runCo(t, workspaceDir, coHome, "project", "create", "feature-1")
+
+	projectDir := filepath.Join(coHome, "projects", "test-ws", "feature-1")
+
+	// Use 'remove' alias instead of 'delete'
+	stdout, stderr, err := runCo(t, workspaceDir, coHome, "project", "remove", "feature-1")
+	if err != nil {
+		t.Fatalf("co project remove failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
+	}
+
+	if !strings.Contains(stdout, "Deleted") {
+		t.Errorf("expected deletion confirmation, got: %s", stdout)
+	}
+
+	// Verify project directory removed
+	if _, err := os.Stat(projectDir); !os.IsNotExist(err) {
+		t.Error("expected project directory to be removed")
+	}
+}
+
+func TestIntegration_Completion(t *testing.T) {
+	workspaceDir, coHome := setupTestEnv(t, "repo1")
+
+	// Test that completion command works
+	stdout, stderr, err := runCo(t, workspaceDir, coHome, "completion", "bash")
+	if err != nil {
+		t.Fatalf("co completion bash failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
+	}
+
+	// Should output bash completion script
+	if !strings.Contains(stdout, "bash") && !strings.Contains(stdout, "complete") {
+		t.Errorf("expected bash completion script, got: %s", stdout[:min(len(stdout), 200)])
+	}
+}
+
+func min(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}

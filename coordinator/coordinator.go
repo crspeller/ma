@@ -39,6 +39,8 @@ type Store interface {
 	SaveWorkspace(ws *co.Workspace) error
 	LoadWorkspace(name string) (*co.Workspace, error)
 	FindWorkspaceByPath(path string) (*co.Workspace, error)
+	FindProjectByPath(path string) (*co.Workspace, *co.Project, error)
+	ListWorkspaces() ([]string, error)
 	ProjectsPath(workspaceName string) string
 	WorkspacePath(name string) string
 }
@@ -55,4 +57,18 @@ func New(store Store, opener GitOpener) *Coordinator {
 		Store:  store,
 		Opener: opener,
 	}
+}
+
+// GetCurrentProject finds the project that contains the given path.
+// Returns the workspace, project name, and any error.
+// If the path is not inside a project, returns ("", nil) with no error.
+func (c *Coordinator) GetCurrentProject(ctx context.Context, path string) (*co.Workspace, string, error) {
+	ws, project, err := c.Store.FindProjectByPath(path)
+	if err != nil {
+		if err == co.ErrProjectNotFound {
+			return nil, "", nil
+		}
+		return nil, "", err
+	}
+	return ws, project.Name, nil
 }

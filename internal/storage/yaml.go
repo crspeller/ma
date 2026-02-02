@@ -131,7 +131,8 @@ func (s *Store) DeleteWorkspace(name string) error {
 	return nil
 }
 
-// FindWorkspaceByPath finds a workspace that contains the given path
+// FindWorkspaceByPath finds a workspace that contains the given path.
+// It checks both the workspace root path and all project paths.
 func (s *Store) FindWorkspaceByPath(path string) (*co.Workspace, error) {
 	names, err := s.ListWorkspaces()
 	if err != nil {
@@ -152,9 +153,45 @@ func (s *Store) FindWorkspaceByPath(path string) (*co.Workspace, error) {
 		if absPath == ws.RootPath || isSubpath(ws.RootPath, absPath) {
 			return ws, nil
 		}
+		// Check if path is within any project's path
+		for _, p := range ws.Projects {
+			if absPath == p.Path || isSubpath(p.Path, absPath) {
+				return ws, nil
+			}
+		}
 	}
 
 	return nil, co.ErrWorkspaceNotFound
+}
+
+// FindProjectByPath finds the project that contains the given path.
+// Returns the workspace, project, and any error.
+func (s *Store) FindProjectByPath(path string) (*co.Workspace, *co.Project, error) {
+	names, err := s.ListWorkspaces()
+	if err != nil {
+		return nil, nil, err
+	}
+
+	absPath, err := filepath.Abs(path)
+	if err != nil {
+		return nil, nil, fmt.Errorf("get absolute path: %w", err)
+	}
+
+	for _, name := range names {
+		ws, err := s.LoadWorkspace(name)
+		if err != nil {
+			continue
+		}
+		// Check if path is within any project's path
+		for i := range ws.Projects {
+			p := &ws.Projects[i]
+			if absPath == p.Path || isSubpath(p.Path, absPath) {
+				return ws, p, nil
+			}
+		}
+	}
+
+	return nil, nil, co.ErrProjectNotFound
 }
 
 // isSubpath checks if child is a subpath of parent

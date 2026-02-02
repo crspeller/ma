@@ -12,4 +12,5 @@ var (
 	ErrWorktreeExists        = errors.New("worktree already exists")
 	ErrBranchExists          = errors.New("branch already exists")
 	ErrParentProjectNotFound = errors.New("parent project not found")
+	ErrProjectDirty          = errors.New("project has uncommitted changes")
 )

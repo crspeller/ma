@@ -169,6 +169,28 @@ func (c *Coordinator) DeleteProject(ctx context.Context, ws *co.Workspace, name 
 		}
 	}
 
+	// Check for uncommitted changes unless force is set
+	if !force {
+		for repoName, state := range project.RepoStates {
+			if state.Status != co.RepoStatusCreated {
+				continue
+			}
+			// Open the worktree repo to check if dirty
+			repoObj, err := c.Opener.Open(ctx, state.WorktreePath)
+			if err != nil {
+				// Can't open - skip dirty check for this repo
+				continue
+			}
+			dirty, err := repoObj.IsDirty(ctx)
+			if err != nil {
+				continue
+			}
+			if dirty {
+				return nil, fmt.Errorf("%w: %s has uncommitted changes (use --force to override)", co.ErrProjectDirty, repoName)
+			}
+		}
+	}
+
 	result := &DeleteProjectResult{}
 
 	// Remove worktrees and branches

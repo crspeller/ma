@@ -14,10 +14,11 @@ var statusCmd = &cobra.Command{
 	Short: "Show status of workspace or project",
 	Long: `Show the status of the current workspace or a specific project.
 
-Without arguments, shows workspace overview.
+Without arguments, shows workspace overview (or project status if in a project directory).
 With a project name, shows detailed status for that project.`,
-	Args: cobra.MaximumNArgs(1),
-	RunE: runStatus,
+	Args:              cobra.MaximumNArgs(1),
+	RunE:              runStatus,
+	ValidArgsFunction: completeProjectNames,
 }
 
 func init() {
@@ -38,11 +39,21 @@ func runStatus(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("find workspace: %w", err)
 	}
 
-	if len(args) == 0 {
+	// Determine project name from args or current directory
+	var projectName string
+	if len(args) > 0 {
+		projectName = args[0]
+	} else {
+		// Try to detect current project
+		_, name, _ := coord.GetCurrentProject(ctx, cwd)
+		projectName = name
+	}
+
+	if projectName == "" {
 		return showWorkspaceStatus(ctx, ws)
 	}
 
-	return showProjectStatus(ctx, ws, args[0])
+	return showProjectStatus(ctx, ws, projectName)
 }
 
 func showWorkspaceStatus(ctx context.Context, ws *co.Workspace) error {

@@ -258,3 +258,135 @@ func TestProjectsPath(t *testing.T) {
 		t.Errorf("expected %s, got %s", expected, path)
 	}
 }
+
+func TestFindWorkspaceByPath_ProjectPath(t *testing.T) {
+	tempDir := t.TempDir()
+	store := NewStore(tempDir)
+
+	projectPath := filepath.Join(tempDir, "projects", "my-workspace", "feature-1")
+
+	ws := &co.Workspace{
+		Name:     "my-workspace",
+		RootPath: "/home/user/projects/my-workspace",
+		Repositories: []co.Repository{
+			{Name: "repo1", Path: "/home/user/projects/my-workspace/repo1", DefaultBranch: "main"},
+		},
+		Projects: []co.Project{
+			{
+				Name: "feature-1",
+				Path: projectPath,
+				RepoStates: map[string]co.RepoState{
+					"repo1": {
+						WorktreePath: filepath.Join(projectPath, "repo1"),
+						BranchName:   "co/feature-1",
+						Status:       co.RepoStatusCreated,
+					},
+				},
+			},
+		},
+	}
+
+	err := store.SaveWorkspace(ws)
+	if err != nil {
+		t.Fatalf("save workspace: %v", err)
+	}
+
+	t.Run("ExactProjectPath", func(t *testing.T) {
+		found, err := store.FindWorkspaceByPath(projectPath)
+		if err != nil {
+			t.Fatalf("find workspace: %v", err)
+		}
+		if found.Name != "my-workspace" {
+			t.Errorf("expected my-workspace, got %s", found.Name)
+		}
+	})
+
+	t.Run("SubpathOfProject", func(t *testing.T) {
+		subpath := filepath.Join(projectPath, "repo1", "src")
+		found, err := store.FindWorkspaceByPath(subpath)
+		if err != nil {
+			t.Fatalf("find workspace: %v", err)
+		}
+		if found.Name != "my-workspace" {
+			t.Errorf("expected my-workspace, got %s", found.Name)
+		}
+	})
+}
+
+func TestFindProjectByPath(t *testing.T) {
+	tempDir := t.TempDir()
+	store := NewStore(tempDir)
+
+	projectPath := filepath.Join(tempDir, "projects", "my-workspace", "feature-1")
+
+	ws := &co.Workspace{
+		Name:     "my-workspace",
+		RootPath: "/home/user/projects/my-workspace",
+		Repositories: []co.Repository{
+			{Name: "repo1", Path: "/home/user/projects/my-workspace/repo1", DefaultBranch: "main"},
+		},
+		Projects: []co.Project{
+			{
+				Name: "feature-1",
+				Path: projectPath,
+				RepoStates: map[string]co.RepoState{
+					"repo1": {
+						WorktreePath: filepath.Join(projectPath, "repo1"),
+						BranchName:   "co/feature-1",
+						Status:       co.RepoStatusCreated,
+					},
+				},
+			},
+			{
+				Name: "feature-2",
+				Path: filepath.Join(tempDir, "projects", "my-workspace", "feature-2"),
+			},
+		},
+	}
+
+	err := store.SaveWorkspace(ws)
+	if err != nil {
+		t.Fatalf("save workspace: %v", err)
+	}
+
+	t.Run("ExactProjectPath", func(t *testing.T) {
+		foundWs, foundProject, err := store.FindProjectByPath(projectPath)
+		if err != nil {
+			t.Fatalf("find project: %v", err)
+		}
+		if foundWs.Name != "my-workspace" {
+			t.Errorf("expected workspace my-workspace, got %s", foundWs.Name)
+		}
+		if foundProject.Name != "feature-1" {
+			t.Errorf("expected project feature-1, got %s", foundProject.Name)
+		}
+	})
+
+	t.Run("SubpathOfProject", func(t *testing.T) {
+		subpath := filepath.Join(projectPath, "repo1", "src")
+		foundWs, foundProject, err := store.FindProjectByPath(subpath)
+		if err != nil {
+			t.Fatalf("find project: %v", err)
+		}
+		if foundWs.Name != "my-workspace" {
+			t.Errorf("expected workspace my-workspace, got %s", foundWs.Name)
+		}
+		if foundProject.Name != "feature-1" {
+			t.Errorf("expected project feature-1, got %s", foundProject.Name)
+		}
+	})
+
+	t.Run("NotInProject", func(t *testing.T) {
+		_, _, err := store.FindProjectByPath("/some/other/path")
+		if err != co.ErrProjectNotFound {
+			t.Errorf("expected ErrProjectNotFound, got %v", err)
+		}
+	})
+
+	t.Run("WorkspaceRootNotProject", func(t *testing.T) {
+		_, _, err := store.FindProjectByPath("/home/user/projects/my-workspace")
+		if err != co.ErrProjectNotFound {
+			t.Errorf("expected ErrProjectNotFound, got %v", err)
+		}
+	})
+}
