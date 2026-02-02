@@ -33,6 +33,7 @@ func (c *Coordinator) CreateProject(ctx context.Context, ws *co.Workspace, name 
 	// Determine base branch and parent project
 	var baseBranch string
 	var parentProject string
+	parentBaseBranches := make(map[string]string)
 	if opts.FromProject != "" {
 		// Find parent project
 		var parent *co.Project
@@ -47,9 +48,14 @@ func (c *Coordinator) CreateProject(ctx context.Context, ws *co.Workspace, name 
 		}
 		parentProject = opts.FromProject
 		// Use parent's branch as base
-		for _, state := range parent.RepoStates {
-			baseBranch = state.BranchName
-			break
+		for repoName, state := range parent.RepoStates {
+			if state.BranchName == "" {
+				continue
+			}
+			parentBaseBranches[repoName] = state.BranchName
+			if baseBranch == "" {
+				baseBranch = state.BranchName
+			}
 		}
 	}
 
@@ -85,7 +91,10 @@ func (c *Coordinator) CreateProject(ctx context.Context, ws *co.Workspace, name 
 		worktreePath := filepath.Join(projectPath, repo.Name)
 
 		// Determine the base for this worktree
-		wtBaseBranch := baseBranch
+		wtBaseBranch := ""
+		if parentProject != "" {
+			wtBaseBranch = parentBaseBranches[repo.Name]
+		}
 		if wtBaseBranch == "" {
 			wtBaseBranch = repo.DefaultBranch
 		}

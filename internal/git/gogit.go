@@ -33,7 +33,7 @@ func (o *GoGitOpener) Open(ctx context.Context, path string) (Repository, error)
 		}
 		return nil, fmt.Errorf("stat .git: %w", err)
 	}
-	if !info.IsDir() {
+	if !info.IsDir() && !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("not a git repository: %s", path)
 	}
 	return &GoGitRepository{repoPath: path}, nil
@@ -51,8 +51,10 @@ func (o *GoGitOpener) Discover(ctx context.Context, rootPath string) ([]string, 
 		}
 		subPath := filepath.Join(rootPath, entry.Name())
 		gitDir := filepath.Join(subPath, ".git")
-		if info, err := os.Stat(gitDir); err == nil && info.IsDir() {
-			repos = append(repos, subPath)
+		if info, err := os.Stat(gitDir); err == nil {
+			if info.IsDir() || info.Mode().IsRegular() {
+				repos = append(repos, subPath)
+			}
 		}
 	}
 	return repos, nil

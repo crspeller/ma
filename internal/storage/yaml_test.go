@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -204,6 +205,38 @@ func TestFindWorkspaceByPath(t *testing.T) {
 			t.Errorf("expected ErrWorkspaceNotFound, got %v", err)
 		}
 	})
+}
+
+func TestFindWorkspaceByPath_SingleSegmentSubpath(t *testing.T) {
+	tempDir := t.TempDir()
+	store := NewStore(tempDir)
+
+	rootPath := filepath.Join(tempDir, "w")
+	if err := os.MkdirAll(rootPath, 0755); err != nil {
+		t.Fatalf("mkdir root: %v", err)
+	}
+
+	ws := &co.Workspace{
+		Name:     "single-segment",
+		RootPath: rootPath,
+	}
+
+	if err := store.SaveWorkspace(ws); err != nil {
+		t.Fatalf("save workspace: %v", err)
+	}
+
+	childPath := filepath.Join(rootPath, "r")
+	if err := os.MkdirAll(childPath, 0755); err != nil {
+		t.Fatalf("mkdir child: %v", err)
+	}
+
+	found, err := store.FindWorkspaceByPath(childPath)
+	if err != nil {
+		t.Fatalf("find workspace: %v", err)
+	}
+	if found.Name != ws.Name {
+		t.Errorf("expected %s, got %s", ws.Name, found.Name)
+	}
 }
 
 func TestWorkspacePath(t *testing.T) {

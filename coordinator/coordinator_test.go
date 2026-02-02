@@ -3,6 +3,7 @@ package coordinator
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -22,6 +23,8 @@ type mockRepository struct {
 	worktrees map[string]struct{}
 	branches  map[string]struct{}
 
+	createWorktreeOpts map[string]WorktreeOptions
+
 	createWorktreeErr error
 	removeWorktreeErr error
 	deleteBranchErr   error
@@ -29,11 +32,12 @@ type mockRepository struct {
 
 func newMockRepository(path, defaultBranch, head string) *mockRepository {
 	return &mockRepository{
-		path:          path,
-		defaultBranch: defaultBranch,
-		head:          head,
-		worktrees:     make(map[string]struct{}),
-		branches:      map[string]struct{}{defaultBranch: {}},
+		path:               path,
+		defaultBranch:      defaultBranch,
+		head:               head,
+		worktrees:          make(map[string]struct{}),
+		branches:           map[string]struct{}{defaultBranch: {}},
+		createWorktreeOpts: make(map[string]WorktreeOptions),
 	}
 }
 
@@ -44,6 +48,7 @@ func (m *mockRepository) CreateWorktree(ctx context.Context, path, branch string
 		return m.createWorktreeErr
 	}
 	m.worktrees[path] = struct{}{}
+	m.createWorktreeOpts[path] = opts
 	if opts.CreateBranch {
 		m.branches[branch] = struct{}{}
 	}
@@ -370,6 +375,63 @@ func TestCreateProject_FromParent(t *testing.T) {
 	}
 	if result.Project.RepoStates["repo1"].BranchName != "co/parent--child" {
 		t.Errorf("expected branch 'co/parent--child', got %q", result.Project.RepoStates["repo1"].BranchName)
+	}
+}
+
+func TestCreateProject_FromParent_UsesRepoBaseBranches(t *testing.T) {
+	ctx := context.Background()
+	store := newMockStore()
+	opener := newMockOpener()
+
+	repo1 := newMockRepository("/root/repo1", "main", "abc123")
+	repo2 := newMockRepository("/root/repo2", "main", "def456")
+	opener.addRepo(repo1)
+	opener.addRepo(repo2)
+
+	ws := &co.Workspace{
+		Name:     "test-ws",
+		RootPath: "/root",
+		Repositories: []co.Repository{
+			{Name: "repo1", Path: "/root/repo1", DefaultBranch: "main"},
+			{Name: "repo2", Path: "/root/repo2", DefaultBranch: "main"},
+		},
+		Projects: []co.Project{
+			{
+				Name: "parent",
+				RepoStates: map[string]co.RepoState{
+					"repo1": {BranchName: "co/parent", Status: co.RepoStatusCreated},
+					"repo2": {BranchName: "co/parent-alt", Status: co.RepoStatusCreated},
+				},
+			},
+		},
+	}
+	store.workspaces["test-ws"] = ws
+
+	coord := New(store, opener)
+
+	_, err := coord.CreateProject(ctx, ws, "child", CreateProjectOptions{FromProject: "parent"})
+	if err != nil {
+		t.Fatalf("CreateProject failed: %v", err)
+	}
+
+	projectPath := store.ProjectsPath(ws.Name)
+	repo1Path := filepath.Join(projectPath, "child", "repo1")
+	repo2Path := filepath.Join(projectPath, "child", "repo2")
+
+	repo1Opts, ok := repo1.createWorktreeOpts[repo1Path]
+	if !ok {
+		t.Fatalf("expected worktree options for repo1 path %s", repo1Path)
+	}
+	if repo1Opts.BaseBranch != "co/parent" {
+		t.Errorf("expected repo1 base branch co/parent, got %q", repo1Opts.BaseBranch)
+	}
+
+	repo2Opts, ok := repo2.createWorktreeOpts[repo2Path]
+	if !ok {
+		t.Fatalf("expected worktree options for repo2 path %s", repo2Path)
+	}
+	if repo2Opts.BaseBranch != "co/parent-alt" {
+		t.Errorf("expected repo2 base branch co/parent-alt, got %q", repo2Opts.BaseBranch)
 	}
 }
 

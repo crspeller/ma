@@ -33,6 +33,29 @@ func setupTestRepo(t *testing.T) string {
 	return dir
 }
 
+func setupTestRepoAt(t *testing.T, dir string) {
+	t.Helper()
+
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatalf("mkdir repo dir: %v", err)
+	}
+
+	// Initialize git repo
+	runGitCmd(t, dir, "init")
+	// Set local config only (no --global flag means local to this repo)
+	runGitCmd(t, dir, "config", "user.email", "test@example.com")
+	runGitCmd(t, dir, "config", "user.name", "Test User")
+
+	// Create initial commit
+	readmePath := filepath.Join(dir, "README.md")
+	if err := os.WriteFile(readmePath, []byte("# Test Repo\n"), 0644); err != nil {
+		t.Fatalf("write readme: %v", err)
+	}
+
+	runGitCmd(t, dir, "add", ".")
+	runGitCmd(t, dir, "commit", "-m", "Initial commit")
+}
+
 func runGitCmd(t *testing.T, dir string, args ...string) string {
 	t.Helper()
 	cmd := exec.Command("git", args...)
@@ -65,6 +88,23 @@ func TestGoGitOpener_Open(t *testing.T) {
 			t.Error("expected error for non-git directory")
 		}
 	})
+}
+
+func TestGoGitOpener_Open_Worktree(t *testing.T) {
+	repoPath := setupTestRepo(t)
+	worktreePath := filepath.Join(t.TempDir(), "worktree")
+	runGitCmd(t, repoPath, "worktree", "add", "-b", "wt-branch", worktreePath)
+
+	opener := NewGoGitOpener()
+	ctx := context.Background()
+
+	repo, err := opener.Open(ctx, worktreePath)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if repo.Path() != worktreePath {
+		t.Errorf("path: expected %s, got %s", worktreePath, repo.Path())
+	}
 }
 
 func TestGoGitOpener_Discover(t *testing.T) {
@@ -113,6 +153,35 @@ func TestGoGitOpener_Discover(t *testing.T) {
 	}
 	if !found["repo2"] {
 		t.Error("repo2 not found")
+	}
+}
+
+func TestGoGitOpener_Discover_Worktrees(t *testing.T) {
+	wsDir := t.TempDir()
+
+	repoDir := filepath.Join(wsDir, "repo1")
+	setupTestRepoAt(t, repoDir)
+
+	worktreeDir := filepath.Join(wsDir, "repo1-wt")
+	runGitCmd(t, repoDir, "worktree", "add", "-b", "wt-branch", worktreeDir)
+
+	opener := NewGoGitOpener()
+	ctx := context.Background()
+
+	repos, err := opener.Discover(ctx, wsDir)
+	if err != nil {
+		t.Fatalf("discover: %v", err)
+	}
+
+	found := make(map[string]bool)
+	for _, r := range repos {
+		found[filepath.Base(r)] = true
+	}
+	if !found["repo1"] {
+		t.Error("repo1 not found")
+	}
+	if !found["repo1-wt"] {
+		t.Error("repo1-wt not found")
 	}
 }
 
