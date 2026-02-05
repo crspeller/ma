@@ -1,4 +1,4 @@
-// Package coordinator provides the library API for managing workspaces and projects.
+// Package coordinator provides the library API for managing projects and workspaces.
 // The CLI and TUI are thin wrappers that call these functions.
 package coordinator
 
@@ -34,15 +34,15 @@ type GitOpener interface {
 	Discover(ctx context.Context, rootPath string) ([]string, error)
 }
 
-// Store handles workspace persistence.
+// Store handles project persistence.
 type Store interface {
-	SaveWorkspace(ws *co.Workspace) error
-	LoadWorkspace(name string) (*co.Workspace, error)
-	FindWorkspaceByPath(path string) (*co.Workspace, error)
-	FindProjectByPath(path string) (*co.Workspace, *co.Project, error)
-	ListWorkspaces() ([]string, error)
-	ProjectsPath(workspaceName string) string
-	WorkspacePath(name string) string
+	SaveProject(proj *co.Project) error
+	LoadProject(name string) (*co.Project, error)
+	FindProjectByPath(path string) (*co.Project, error)
+	FindWorkspaceByPath(path string) (*co.Project, *co.Workspace, error)
+	ListProjects() ([]string, error)
+	WorkspacesPath(projectName string) string
+	ProjectPath(name string) string
 }
 
 // Coordinator is the main entry point for library operations.
@@ -59,16 +59,16 @@ func New(store Store, opener GitOpener) *Coordinator {
 	}
 }
 
-// GetCurrentProject finds the project that contains the given path.
-// Returns the workspace, project name, and any error.
-// If the path is not inside a project, returns ("", nil) with no error.
-func (c *Coordinator) GetCurrentProject(ctx context.Context, path string) (*co.Workspace, string, error) {
-	ws, project, err := c.Store.FindProjectByPath(path)
+// GetCurrentWorkspace finds the workspace that contains the given path.
+// Returns the project, workspace name, and any error.
+// If the path is not inside a workspace, returns ("", nil) with no error.
+func (c *Coordinator) GetCurrentWorkspace(ctx context.Context, path string) (*co.Project, string, error) {
+	proj, workspace, err := c.Store.FindWorkspaceByPath(path)
 	if err != nil {
-		if err == co.ErrProjectNotFound {
+		if err == co.ErrWorkspaceNotFound {
 			return nil, "", nil
 		}
 		return nil, "", err
 	}
-	return ws, project.Name, nil
+	return proj, workspace.Name, nil
 }

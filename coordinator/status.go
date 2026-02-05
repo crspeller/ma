@@ -14,34 +14,34 @@ type RepoStatus struct {
 	Error  string
 }
 
-// WorkspaceStatus contains the status of a workspace and its repositories.
-type WorkspaceStatus struct {
-	Workspace    *co.Workspace
+// ProjectStatus contains the status of a project and its repositories.
+type ProjectStatus struct {
+	Project      *co.Project
 	RepoStatuses []RepoStatus
 }
 
-// ProjectRepoStatus contains the status of a repository within a project.
-type ProjectRepoStatus struct {
+// WorkspaceRepoStatus contains the status of a repository within a workspace.
+type WorkspaceRepoStatus struct {
 	Name         string
 	Branch       string
 	WorktreePath string
 	Status       string // "ok", "failed", "branch missing"
 }
 
-// ProjectStatus contains the status of a project.
-type ProjectStatus struct {
-	Project      *co.Project
-	RepoStatuses []ProjectRepoStatus
+// WorkspaceStatus contains the status of a workspace.
+type WorkspaceStatus struct {
+	Workspace    *co.Workspace
+	RepoStatuses []WorkspaceRepoStatus
 }
 
-// GetWorkspaceStatus returns the status of a workspace and all its repositories.
-func (c *Coordinator) GetWorkspaceStatus(ctx context.Context, ws *co.Workspace) (*WorkspaceStatus, error) {
-	status := &WorkspaceStatus{
-		Workspace:    ws,
-		RepoStatuses: make([]RepoStatus, 0, len(ws.Repositories)),
+// GetProjectStatus returns the status of a project and all its repositories.
+func (c *Coordinator) GetProjectStatus(ctx context.Context, proj *co.Project) (*ProjectStatus, error) {
+	status := &ProjectStatus{
+		Project:      proj,
+		RepoStatuses: make([]RepoStatus, 0, len(proj.Repositories)),
 	}
 
-	for _, repo := range ws.Repositories {
+	for _, repo := range proj.Repositories {
 		rs := RepoStatus{
 			Name:   repo.Name,
 			Branch: repo.DefaultBranch,
@@ -65,27 +65,27 @@ func (c *Coordinator) GetWorkspaceStatus(ctx context.Context, ws *co.Workspace) 
 	return status, nil
 }
 
-// GetProjectStatus returns the status of a project.
-func (c *Coordinator) GetProjectStatus(ctx context.Context, ws *co.Workspace, projectName string) (*ProjectStatus, error) {
-	// Find project
-	var project *co.Project
-	for i := range ws.Projects {
-		if ws.Projects[i].Name == projectName {
-			project = &ws.Projects[i]
+// GetWorkspaceStatus returns the status of a workspace.
+func (c *Coordinator) GetWorkspaceStatus(ctx context.Context, proj *co.Project, workspaceName string) (*WorkspaceStatus, error) {
+	// Find workspace
+	var workspace *co.Workspace
+	for i := range proj.Workspaces {
+		if proj.Workspaces[i].Name == workspaceName {
+			workspace = &proj.Workspaces[i]
 			break
 		}
 	}
-	if project == nil {
-		return nil, co.ErrProjectNotFound
+	if workspace == nil {
+		return nil, co.ErrWorkspaceNotFound
 	}
 
-	status := &ProjectStatus{
-		Project:      project,
-		RepoStatuses: make([]ProjectRepoStatus, 0, len(project.RepoStates)),
+	status := &WorkspaceStatus{
+		Workspace:    workspace,
+		RepoStatuses: make([]WorkspaceRepoStatus, 0, len(workspace.RepoStates)),
 	}
 
-	for repoName, state := range project.RepoStates {
-		rs := ProjectRepoStatus{
+	for repoName, state := range workspace.RepoStates {
+		rs := WorkspaceRepoStatus{
 			Name:         repoName,
 			Branch:       state.BranchName,
 			WorktreePath: state.WorktreePath,
@@ -99,7 +99,7 @@ func (c *Coordinator) GetProjectStatus(ctx context.Context, ws *co.Workspace, pr
 
 		// Find the repo path
 		var repoPath string
-		for _, r := range ws.Repositories {
+		for _, r := range proj.Repositories {
 			if r.Name == repoName {
 				repoPath = r.Path
 				break

@@ -10,12 +10,12 @@ import (
 	"github.com/christopher/co/testutil"
 )
 
-func TestCopyProjectFiles_File(t *testing.T) {
+func TestCopyWorkspaceFiles_File(t *testing.T) {
 	ctx := context.Background()
 	baseDir := t.TempDir()
 
 	repoDir := filepath.Join(baseDir, "repo1")
-	worktreeDir := filepath.Join(baseDir, "projects", "test-ws", "feature-1", "repo1")
+	worktreeDir := filepath.Join(baseDir, "workspaces", "test-proj", "feature-1", "repo1")
 
 	srcPath := filepath.Join(repoDir, "shared", "config.txt")
 	testutil.WriteFile(t, srcPath, "config-data")
@@ -24,14 +24,14 @@ func TestCopyProjectFiles_File(t *testing.T) {
 		t.Fatalf("create worktree dir: %v", err)
 	}
 
-	ws := &co.Workspace{
-		Name:     "test-ws",
+	proj := &co.Project{
+		Name:     "test-proj",
 		RootPath: baseDir,
 		CopyPath: "shared/config.txt",
 		Repositories: []co.Repository{
 			{Name: "repo1", Path: repoDir, DefaultBranch: "main"},
 		},
-		Projects: []co.Project{
+		Workspaces: []co.Workspace{
 			{
 				Name: "feature-1",
 				RepoStates: map[string]co.RepoState{
@@ -45,9 +45,9 @@ func TestCopyProjectFiles_File(t *testing.T) {
 	}
 
 	coord := New(nil, nil)
-	result, err := coord.CopyProjectFiles(ctx, ws, "feature-1")
+	result, err := coord.CopyWorkspaceFiles(ctx, proj, "feature-1")
 	if err != nil {
-		t.Fatalf("CopyProjectFiles failed: %v", err)
+		t.Fatalf("CopyWorkspaceFiles failed: %v", err)
 	}
 
 	if result.Copied != 1 {
@@ -64,12 +64,12 @@ func TestCopyProjectFiles_File(t *testing.T) {
 	testutil.AssertFileContains(t, dstPath, "config-data")
 }
 
-func TestCopyProjectFiles_Directory(t *testing.T) {
+func TestCopyWorkspaceFiles_Directory(t *testing.T) {
 	ctx := context.Background()
 	baseDir := t.TempDir()
 
 	repoDir := filepath.Join(baseDir, "repo1")
-	worktreeDir := filepath.Join(baseDir, "projects", "test-ws", "feature-1", "repo1")
+	worktreeDir := filepath.Join(baseDir, "workspaces", "test-proj", "feature-1", "repo1")
 
 	testutil.WriteFile(t, filepath.Join(repoDir, "shared", "config.txt"), "config-data")
 	testutil.WriteFile(t, filepath.Join(repoDir, "shared", "nested", "more.txt"), "more-data")
@@ -78,14 +78,14 @@ func TestCopyProjectFiles_Directory(t *testing.T) {
 		t.Fatalf("create worktree dir: %v", err)
 	}
 
-	ws := &co.Workspace{
-		Name:     "test-ws",
+	proj := &co.Project{
+		Name:     "test-proj",
 		RootPath: baseDir,
 		CopyPath: "shared",
 		Repositories: []co.Repository{
 			{Name: "repo1", Path: repoDir, DefaultBranch: "main"},
 		},
-		Projects: []co.Project{
+		Workspaces: []co.Workspace{
 			{
 				Name: "feature-1",
 				RepoStates: map[string]co.RepoState{
@@ -99,9 +99,9 @@ func TestCopyProjectFiles_Directory(t *testing.T) {
 	}
 
 	coord := New(nil, nil)
-	result, err := coord.CopyProjectFiles(ctx, ws, "feature-1")
+	result, err := coord.CopyWorkspaceFiles(ctx, proj, "feature-1")
 	if err != nil {
-		t.Fatalf("CopyProjectFiles failed: %v", err)
+		t.Fatalf("CopyWorkspaceFiles failed: %v", err)
 	}
 
 	if result.Copied != 1 {
@@ -115,27 +115,27 @@ func TestCopyProjectFiles_Directory(t *testing.T) {
 	testutil.AssertFileContains(t, filepath.Join(worktreeDir, "shared", "nested", "more.txt"), "more-data")
 }
 
-func TestCopyProjectFiles_NoCopyPath(t *testing.T) {
+func TestCopyWorkspaceFiles_NoCopyPath(t *testing.T) {
 	ctx := context.Background()
-	ws := &co.Workspace{Name: "test-ws"}
+	proj := &co.Project{Name: "test-proj"}
 
 	coord := New(nil, nil)
-	_, err := coord.CopyProjectFiles(ctx, ws, "feature-1")
+	_, err := coord.CopyWorkspaceFiles(ctx, proj, "feature-1")
 	if err != ErrNoCopyPath {
 		t.Errorf("expected ErrNoCopyPath, got %v", err)
 	}
 }
 
-func TestCopyProjectFiles_ProjectNotFound(t *testing.T) {
+func TestCopyWorkspaceFiles_WorkspaceNotFound(t *testing.T) {
 	ctx := context.Background()
-	ws := &co.Workspace{
-		Name:     "test-ws",
+	proj := &co.Project{
+		Name:     "test-proj",
 		CopyPath: "shared/config.txt",
 	}
 
 	coord := New(nil, nil)
-	_, err := coord.CopyProjectFiles(ctx, ws, "missing")
-	if err != co.ErrProjectNotFound {
-		t.Errorf("expected ErrProjectNotFound, got %v", err)
+	_, err := coord.CopyWorkspaceFiles(ctx, proj, "missing")
+	if err != co.ErrWorkspaceNotFound {
+		t.Errorf("expected ErrWorkspaceNotFound, got %v", err)
 	}
 }

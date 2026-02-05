@@ -10,15 +10,15 @@ import (
 )
 
 var statusCmd = &cobra.Command{
-	Use:   "status [project]",
-	Short: "Show status of workspace or project",
-	Long: `Show the status of the current workspace or a specific project.
+	Use:   "status [workspace]",
+	Short: "Show status of project or workspace",
+	Long: `Show the status of the current project or a specific workspace.
 
-Without arguments, shows workspace overview (or project status if in a project directory).
-With a project name, shows detailed status for that project.`,
+Without arguments, shows project overview (or workspace status if in a workspace directory).
+With a workspace name, shows detailed status for that workspace.`,
 	Args:              cobra.MaximumNArgs(1),
 	RunE:              runStatus,
-	ValidArgsFunction: completeProjectNames,
+	ValidArgsFunction: completeWorkspaceNames,
 }
 
 func init() {
@@ -28,47 +28,47 @@ func init() {
 func runStatus(cmd *cobra.Command, args []string) error {
 	ctx := context.Background()
 
-	// Find workspace from current directory
+	// Find project from current directory
 	cwd, err := os.Getwd()
 	if err != nil {
 		return fmt.Errorf("get working directory: %w", err)
 	}
 
-	ws, err := coord.GetWorkspace(ctx, cwd)
+	proj, err := coord.GetProject(ctx, cwd)
 	if err != nil {
-		return fmt.Errorf("find workspace: %w", err)
+		return fmt.Errorf("find project: %w", err)
 	}
 
-	// Determine project name from args or current directory
-	var projectName string
+	// Determine workspace name from args or current directory
+	var workspaceName string
 	if len(args) > 0 {
-		projectName = args[0]
+		workspaceName = args[0]
 	} else {
-		// Try to detect current project
-		_, name, _ := coord.GetCurrentProject(ctx, cwd)
-		projectName = name
+		// Try to detect current workspace
+		_, name, _ := coord.GetCurrentWorkspace(ctx, cwd)
+		workspaceName = name
 	}
 
-	if projectName == "" {
-		return showWorkspaceStatus(ctx, ws)
+	if workspaceName == "" {
+		return showProjectStatus(ctx, proj)
 	}
 
-	return showProjectStatus(ctx, ws, projectName)
+	return showWorkspaceStatus(ctx, proj, workspaceName)
 }
 
-func showWorkspaceStatus(ctx context.Context, ws *co.Workspace) error {
-	status, err := coord.GetWorkspaceStatus(ctx, ws)
+func showProjectStatus(ctx context.Context, proj *co.Project) error {
+	status, err := coord.GetProjectStatus(ctx, proj)
 	if err != nil {
 		return err
 	}
 
-	fmt.Printf("Workspace: %s\n", status.Workspace.Name)
-	if status.Workspace.Description != "" {
-		fmt.Printf("Description: %s\n", status.Workspace.Description)
+	fmt.Printf("Project: %s\n", status.Project.Name)
+	if status.Project.Description != "" {
+		fmt.Printf("Description: %s\n", status.Project.Description)
 	}
-	fmt.Printf("Root path: %s\n", status.Workspace.RootPath)
-	if status.Workspace.CopyPath != "" {
-		fmt.Printf("Copy path: %s\n", status.Workspace.CopyPath)
+	fmt.Printf("Root path: %s\n", status.Project.RootPath)
+	if status.Project.CopyPath != "" {
+		fmt.Printf("Copy path: %s\n", status.Project.CopyPath)
 	}
 	fmt.Println()
 
@@ -84,13 +84,13 @@ func showWorkspaceStatus(ctx context.Context, ws *co.Workspace) error {
 	}
 	fmt.Println()
 
-	fmt.Printf("Projects (%d):\n", len(status.Workspace.Projects))
-	if len(status.Workspace.Projects) == 0 {
+	fmt.Printf("Workspaces (%d):\n", len(status.Project.Workspaces))
+	if len(status.Project.Workspaces) == 0 {
 		fmt.Println("  (none)")
 	}
-	for _, p := range status.Workspace.Projects {
+	for _, w := range status.Project.Workspaces {
 		var created, failed int
-		for _, state := range p.RepoStates {
+		for _, state := range w.RepoStates {
 			if state.Status == co.RepoStatusCreated {
 				created++
 			} else {
@@ -101,24 +101,24 @@ func showWorkspaceStatus(ctx context.Context, ws *co.Workspace) error {
 		if failed > 0 {
 			statusStr += fmt.Sprintf(", %d failed", failed)
 		}
-		fmt.Printf("  - %s (%s)\n", p.Name, statusStr)
+		fmt.Printf("  - %s (%s)\n", w.Name, statusStr)
 	}
 
 	return nil
 }
 
-func showProjectStatus(ctx context.Context, ws *co.Workspace, projectName string) error {
-	status, err := coord.GetProjectStatus(ctx, ws, projectName)
+func showWorkspaceStatus(ctx context.Context, proj *co.Project, workspaceName string) error {
+	status, err := coord.GetWorkspaceStatus(ctx, proj, workspaceName)
 	if err != nil {
 		return err
 	}
 
-	fmt.Printf("Project: %s\n", status.Project.Name)
-	if status.Project.ParentProject != "" {
-		fmt.Printf("Parent: %s\n", status.Project.ParentProject)
+	fmt.Printf("Workspace: %s\n", status.Workspace.Name)
+	if status.Workspace.ParentWorkspace != "" {
+		fmt.Printf("Parent: %s\n", status.Workspace.ParentWorkspace)
 	}
-	fmt.Printf("Path: %s\n", status.Project.Path)
-	fmt.Printf("Created: %s\n", status.Project.CreatedAt.Format("2006-01-02 15:04:05"))
+	fmt.Printf("Path: %s\n", status.Workspace.Path)
+	fmt.Printf("Created: %s\n", status.Workspace.CreatedAt.Format("2006-01-02 15:04:05"))
 	fmt.Println()
 
 	fmt.Println("Repositories:")

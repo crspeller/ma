@@ -1,6 +1,6 @@
 # Coordinator (co)
 
-Git workspace and project management tool. Creates isolated worktree-based projects across multiple repositories.
+Git project and workspace management tool. Creates isolated worktree-based workspaces across multiple repositories.
 
 ## Build & Test
 - `go build ./cmd/co` - Build CLI
@@ -9,7 +9,7 @@ Git workspace and project management tool. Creates isolated worktree-based proje
 - `go test -v ./internal/git/...` - Test git layer
 
 ## Architecture
-- Root package exports types (Workspace, Project, errors)
+- Root package exports types (Project, Workspace, errors)
 - `coordinator/` - Library API (business logic, testable without CLI)
 - `internal/git/` - Git abstraction (use mock.go for tests)
 - `internal/storage/` - YAML persistence (~/.co/)
@@ -17,22 +17,22 @@ Git workspace and project management tool. Creates isolated worktree-based proje
 - `cmd/co/` - CLI entry point
 
 ## Key Concepts
-- Workspace = collection of root repos on filesystem
-- Project = worktrees branched from workspace (in ~/.co/projects/)
-- Root repos stay on main/master, work happens in projects
+- Project = collection of root repos on filesystem (the template)
+- Workspace = worktrees branched from project (in ~/.co/workspaces/)
+- Root repos stay on main/master, work happens in workspaces
 
 ## Testing Guidelines
 - Use `git.MockOpener` for git layer unit tests
 - Use mock implementations in `coordinator_test.go` for library tests
 - Use `testutil.CreateTestRepo()` for integration tests
 - Always test partial failure scenarios
-- Test worktree cleanup on project deletion
+- Test worktree cleanup on workspace deletion
 
 ## Library API (coordinator package)
 The `coordinator.Coordinator` struct provides all business operations:
-- `InitWorkspace()`, `GetWorkspace()` - Workspace management
-- `CreateProject()`, `DeleteProject()`, `ListProjects()`, `GetProject()` - Project management
-- `GetWorkspaceStatus()`, `GetProjectStatus()` - Status queries
-- `CopyProjectFiles()` - Copy workspace files to project
+- `InitProject()`, `GetProject()` - Project management
+- `CreateWorkspace()`, `DeleteWorkspace()`, `ListWorkspaces()`, `GetWorkspace()` - Workspace management
+- `GetProjectStatus()`, `GetWorkspaceStatus()` - Status queries
+- `CopyWorkspaceFiles()` - Copy project files to workspace
 
 Coordinator uses consumer-owned interfaces (`GitRepository`, `GitOpener`, `Store`) for dependency injection and testability.

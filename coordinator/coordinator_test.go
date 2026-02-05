@@ -148,74 +148,74 @@ func (m *mockOpener) Discover(ctx context.Context, rootPath string) ([]string, e
 
 // mockStore implements Store for testing.
 type mockStore struct {
-	workspaces   map[string]*co.Workspace
-	projectsPath string
+	projects       map[string]*co.Project
+	workspacesPath string
 }
 
 func newMockStore() *mockStore {
 	return &mockStore{
-		workspaces:   make(map[string]*co.Workspace),
-		projectsPath: "/tmp/projects",
+		projects:       make(map[string]*co.Project),
+		workspacesPath: "/tmp/workspaces",
 	}
 }
 
-func (m *mockStore) SaveWorkspace(ws *co.Workspace) error {
-	m.workspaces[ws.Name] = ws
+func (m *mockStore) SaveProject(proj *co.Project) error {
+	m.projects[proj.Name] = proj
 	return nil
 }
 
-func (m *mockStore) LoadWorkspace(name string) (*co.Workspace, error) {
-	ws, ok := m.workspaces[name]
+func (m *mockStore) LoadProject(name string) (*co.Project, error) {
+	proj, ok := m.projects[name]
 	if !ok {
-		return nil, co.ErrWorkspaceNotFound
+		return nil, co.ErrProjectNotFound
 	}
-	return ws, nil
+	return proj, nil
 }
 
-func (m *mockStore) FindWorkspaceByPath(path string) (*co.Workspace, error) {
-	for _, ws := range m.workspaces {
-		if ws.RootPath == path {
-			return ws, nil
+func (m *mockStore) FindProjectByPath(path string) (*co.Project, error) {
+	for _, proj := range m.projects {
+		if proj.RootPath == path {
+			return proj, nil
 		}
-		// Check project paths
-		for _, p := range ws.Projects {
-			if p.Path == path || (len(path) > len(p.Path) && path[:len(p.Path)+1] == p.Path+"/") {
-				return ws, nil
+		// Check workspace paths
+		for _, w := range proj.Workspaces {
+			if w.Path == path || (len(path) > len(w.Path) && path[:len(w.Path)+1] == w.Path+"/") {
+				return proj, nil
 			}
 		}
 	}
-	return nil, co.ErrWorkspaceNotFound
+	return nil, co.ErrProjectNotFound
 }
 
-func (m *mockStore) FindProjectByPath(path string) (*co.Workspace, *co.Project, error) {
-	for _, ws := range m.workspaces {
-		for i := range ws.Projects {
-			p := &ws.Projects[i]
-			if p.Path == path || (len(path) > len(p.Path) && path[:len(p.Path)+1] == p.Path+"/") {
-				return ws, p, nil
+func (m *mockStore) FindWorkspaceByPath(path string) (*co.Project, *co.Workspace, error) {
+	for _, proj := range m.projects {
+		for i := range proj.Workspaces {
+			w := &proj.Workspaces[i]
+			if w.Path == path || (len(path) > len(w.Path) && path[:len(w.Path)+1] == w.Path+"/") {
+				return proj, w, nil
 			}
 		}
 	}
-	return nil, nil, co.ErrProjectNotFound
+	return nil, nil, co.ErrWorkspaceNotFound
 }
 
-func (m *mockStore) ListWorkspaces() ([]string, error) {
+func (m *mockStore) ListProjects() ([]string, error) {
 	var names []string
-	for name := range m.workspaces {
+	for name := range m.projects {
 		names = append(names, name)
 	}
 	return names, nil
 }
 
-func (m *mockStore) ProjectsPath(workspaceName string) string {
-	return m.projectsPath + "/" + workspaceName
+func (m *mockStore) WorkspacesPath(projectName string) string {
+	return m.workspacesPath + "/" + projectName
 }
 
-func (m *mockStore) WorkspacePath(name string) string {
-	return "/tmp/workspaces/" + name + "/workspace.yaml"
+func (m *mockStore) ProjectPath(name string) string {
+	return "/tmp/projects/" + name + "/project.yaml"
 }
 
-func TestInitWorkspace(t *testing.T) {
+func TestInitProject(t *testing.T) {
 	ctx := context.Background()
 	store := newMockStore()
 	opener := newMockOpener()
@@ -227,37 +227,37 @@ func TestInitWorkspace(t *testing.T) {
 
 	coord := New(store, opener)
 
-	result, err := coord.InitWorkspace(ctx, "test-ws", "/root")
+	result, err := coord.InitProject(ctx, "test-proj", "/root")
 	if err != nil {
-		t.Fatalf("InitWorkspace failed: %v", err)
+		t.Fatalf("InitProject failed: %v", err)
 	}
 
 	if result.IsUpdate {
-		t.Error("expected IsUpdate to be false for new workspace")
+		t.Error("expected IsUpdate to be false for new project")
 	}
 
-	ws := result.Workspace
-	if ws.Name != "test-ws" {
-		t.Errorf("expected workspace name 'test-ws', got %q", ws.Name)
+	proj := result.Project
+	if proj.Name != "test-proj" {
+		t.Errorf("expected project name 'test-proj', got %q", proj.Name)
 	}
-	if ws.RootPath != "/root" {
-		t.Errorf("expected root path '/root', got %q", ws.RootPath)
+	if proj.RootPath != "/root" {
+		t.Errorf("expected root path '/root', got %q", proj.RootPath)
 	}
-	if len(ws.Repositories) != 2 {
-		t.Errorf("expected 2 repositories, got %d", len(ws.Repositories))
+	if len(proj.Repositories) != 2 {
+		t.Errorf("expected 2 repositories, got %d", len(proj.Repositories))
 	}
 
-	// Verify workspace was saved
-	saved, err := store.LoadWorkspace("test-ws")
+	// Verify project was saved
+	saved, err := store.LoadProject("test-proj")
 	if err != nil {
-		t.Fatalf("LoadWorkspace failed: %v", err)
+		t.Fatalf("LoadProject failed: %v", err)
 	}
-	if saved.Name != ws.Name {
-		t.Error("saved workspace doesn't match")
+	if saved.Name != proj.Name {
+		t.Error("saved project doesn't match")
 	}
 }
 
-func TestInitWorkspace_Update(t *testing.T) {
+func TestInitProject_Update(t *testing.T) {
 	ctx := context.Background()
 	store := newMockStore()
 	opener := newMockOpener()
@@ -265,55 +265,55 @@ func TestInitWorkspace_Update(t *testing.T) {
 	repo1 := newMockRepository("/root/repo1", "main", "abc123")
 	opener.addRepo(repo1)
 
-	// Pre-populate with existing workspace
-	store.workspaces["test-ws"] = &co.Workspace{
-		Name:        "test-ws",
+	// Pre-populate with existing project
+	store.projects["test-proj"] = &co.Project{
+		Name:        "test-proj",
 		RootPath:    "/root",
 		Description: "existing description",
 		CopyPath:    "shared/config",
-		Projects: []co.Project{
-			{Name: "existing-project"},
+		Workspaces: []co.Workspace{
+			{Name: "existing-workspace"},
 		},
 	}
 
 	coord := New(store, opener)
 
-	result, err := coord.InitWorkspace(ctx, "test-ws", "/root")
+	result, err := coord.InitProject(ctx, "test-proj", "/root")
 	if err != nil {
-		t.Fatalf("InitWorkspace failed: %v", err)
+		t.Fatalf("InitProject failed: %v", err)
 	}
 
 	if !result.IsUpdate {
-		t.Error("expected IsUpdate to be true for existing workspace")
+		t.Error("expected IsUpdate to be true for existing project")
 	}
 
 	// Verify existing data preserved
-	ws := result.Workspace
-	if ws.Description != "existing description" {
-		t.Errorf("expected description preserved, got %q", ws.Description)
+	proj := result.Project
+	if proj.Description != "existing description" {
+		t.Errorf("expected description preserved, got %q", proj.Description)
 	}
-	if ws.CopyPath != "shared/config" {
-		t.Errorf("expected copy_path preserved, got %q", ws.CopyPath)
+	if proj.CopyPath != "shared/config" {
+		t.Errorf("expected copy_path preserved, got %q", proj.CopyPath)
 	}
-	if len(ws.Projects) != 1 {
-		t.Errorf("expected 1 project preserved, got %d", len(ws.Projects))
+	if len(proj.Workspaces) != 1 {
+		t.Errorf("expected 1 workspace preserved, got %d", len(proj.Workspaces))
 	}
 }
 
-func TestInitWorkspace_NoRepositories(t *testing.T) {
+func TestInitProject_NoRepositories(t *testing.T) {
 	ctx := context.Background()
 	store := newMockStore()
 	opener := newMockOpener()
 
 	coord := New(store, opener)
 
-	_, err := coord.InitWorkspace(ctx, "test-ws", "/empty")
+	_, err := coord.InitProject(ctx, "test-proj", "/empty")
 	if !errors.Is(err, co.ErrNoRepositories) {
 		t.Errorf("expected ErrNoRepositories, got %v", err)
 	}
 }
 
-func TestCreateProject(t *testing.T) {
+func TestCreateWorkspace(t *testing.T) {
 	ctx := context.Background()
 	store := newMockStore()
 	opener := newMockOpener()
@@ -323,38 +323,38 @@ func TestCreateProject(t *testing.T) {
 	opener.addRepo(repo1)
 	opener.addRepo(repo2)
 
-	ws := &co.Workspace{
-		Name:     "test-ws",
+	proj := &co.Project{
+		Name:     "test-proj",
 		RootPath: "/root",
 		Repositories: []co.Repository{
 			{Name: "repo1", Path: "/root/repo1", DefaultBranch: "main"},
 			{Name: "repo2", Path: "/root/repo2", DefaultBranch: "main"},
 		},
 	}
-	store.workspaces["test-ws"] = ws
+	store.projects["test-proj"] = proj
 
 	coord := New(store, opener)
 
-	result, err := coord.CreateProject(ctx, ws, "feature-1", CreateProjectOptions{})
+	result, err := coord.CreateWorkspace(ctx, proj, "feature-1", CreateWorkspaceOptions{})
 	if err != nil {
-		t.Fatalf("CreateProject failed: %v", err)
+		t.Fatalf("CreateWorkspace failed: %v", err)
 	}
 
-	if result.Project.Name != "feature-1" {
-		t.Errorf("expected project name 'feature-1', got %q", result.Project.Name)
+	if result.Workspace.Name != "feature-1" {
+		t.Errorf("expected workspace name 'feature-1', got %q", result.Workspace.Name)
 	}
-	if result.Project.BaseBranch != "main" {
-		t.Errorf("expected base branch 'main', got %q", result.Project.BaseBranch)
+	if result.Workspace.BaseBranch != "main" {
+		t.Errorf("expected base branch 'main', got %q", result.Workspace.BaseBranch)
 	}
 	if len(result.FailedRepos) != 0 {
 		t.Errorf("expected no failed repos, got %v", result.FailedRepos)
 	}
-	if len(result.Project.RepoStates) != 2 {
-		t.Errorf("expected 2 repo states, got %d", len(result.Project.RepoStates))
+	if len(result.Workspace.RepoStates) != 2 {
+		t.Errorf("expected 2 repo states, got %d", len(result.Workspace.RepoStates))
 	}
 
 	// Verify branches created
-	for _, state := range result.Project.RepoStates {
+	for _, state := range result.Workspace.RepoStates {
 		if state.Status != co.RepoStatusCreated {
 			t.Errorf("expected status 'created', got %q", state.Status)
 		}
@@ -363,13 +363,13 @@ func TestCreateProject(t *testing.T) {
 		}
 	}
 
-	// Verify project saved to workspace
-	if len(ws.Projects) != 1 {
-		t.Errorf("expected 1 project in workspace, got %d", len(ws.Projects))
+	// Verify workspace saved to project
+	if len(proj.Workspaces) != 1 {
+		t.Errorf("expected 1 workspace in project, got %d", len(proj.Workspaces))
 	}
 }
 
-func TestCreateProject_FromParent(t *testing.T) {
+func TestCreateWorkspace_FromParent(t *testing.T) {
 	ctx := context.Background()
 	store := newMockStore()
 	opener := newMockOpener()
@@ -377,13 +377,13 @@ func TestCreateProject_FromParent(t *testing.T) {
 	repo1 := newMockRepository("/root/repo1", "main", "abc123")
 	opener.addRepo(repo1)
 
-	ws := &co.Workspace{
-		Name:     "test-ws",
+	proj := &co.Project{
+		Name:     "test-proj",
 		RootPath: "/root",
 		Repositories: []co.Repository{
 			{Name: "repo1", Path: "/root/repo1", DefaultBranch: "main"},
 		},
-		Projects: []co.Project{
+		Workspaces: []co.Workspace{
 			{
 				Name: "parent",
 				RepoStates: map[string]co.RepoState{
@@ -392,26 +392,26 @@ func TestCreateProject_FromParent(t *testing.T) {
 			},
 		},
 	}
-	store.workspaces["test-ws"] = ws
+	store.projects["test-proj"] = proj
 
 	coord := New(store, opener)
 
-	result, err := coord.CreateProject(ctx, ws, "child", CreateProjectOptions{
-		FromProject: "parent",
+	result, err := coord.CreateWorkspace(ctx, proj, "child", CreateWorkspaceOptions{
+		FromWorkspace: "parent",
 	})
 	if err != nil {
-		t.Fatalf("CreateProject failed: %v", err)
+		t.Fatalf("CreateWorkspace failed: %v", err)
 	}
 
-	if result.Project.ParentProject != "parent" {
-		t.Errorf("expected parent 'parent', got %q", result.Project.ParentProject)
+	if result.Workspace.ParentWorkspace != "parent" {
+		t.Errorf("expected parent 'parent', got %q", result.Workspace.ParentWorkspace)
 	}
-	if result.Project.RepoStates["repo1"].BranchName != "co/parent--child" {
-		t.Errorf("expected branch 'co/parent--child', got %q", result.Project.RepoStates["repo1"].BranchName)
+	if result.Workspace.RepoStates["repo1"].BranchName != "co/parent--child" {
+		t.Errorf("expected branch 'co/parent--child', got %q", result.Workspace.RepoStates["repo1"].BranchName)
 	}
 }
 
-func TestCreateProject_FromParent_UsesRepoBaseBranches(t *testing.T) {
+func TestCreateWorkspace_FromParent_UsesRepoBaseBranches(t *testing.T) {
 	ctx := context.Background()
 	store := newMockStore()
 	opener := newMockOpener()
@@ -421,14 +421,14 @@ func TestCreateProject_FromParent_UsesRepoBaseBranches(t *testing.T) {
 	opener.addRepo(repo1)
 	opener.addRepo(repo2)
 
-	ws := &co.Workspace{
-		Name:     "test-ws",
+	proj := &co.Project{
+		Name:     "test-proj",
 		RootPath: "/root",
 		Repositories: []co.Repository{
 			{Name: "repo1", Path: "/root/repo1", DefaultBranch: "main"},
 			{Name: "repo2", Path: "/root/repo2", DefaultBranch: "main"},
 		},
-		Projects: []co.Project{
+		Workspaces: []co.Workspace{
 			{
 				Name: "parent",
 				RepoStates: map[string]co.RepoState{
@@ -438,18 +438,18 @@ func TestCreateProject_FromParent_UsesRepoBaseBranches(t *testing.T) {
 			},
 		},
 	}
-	store.workspaces["test-ws"] = ws
+	store.projects["test-proj"] = proj
 
 	coord := New(store, opener)
 
-	_, err := coord.CreateProject(ctx, ws, "child", CreateProjectOptions{FromProject: "parent"})
+	_, err := coord.CreateWorkspace(ctx, proj, "child", CreateWorkspaceOptions{FromWorkspace: "parent"})
 	if err != nil {
-		t.Fatalf("CreateProject failed: %v", err)
+		t.Fatalf("CreateWorkspace failed: %v", err)
 	}
 
-	projectPath := store.ProjectsPath(ws.Name)
-	repo1Path := filepath.Join(projectPath, "child", "repo1")
-	repo2Path := filepath.Join(projectPath, "child", "repo2")
+	workspacePath := store.WorkspacesPath(proj.Name)
+	repo1Path := filepath.Join(workspacePath, "child", "repo1")
+	repo2Path := filepath.Join(workspacePath, "child", "repo2")
 
 	repo1Opts, ok := repo1.createWorktreeOpts[repo1Path]
 	if !ok {
@@ -468,50 +468,50 @@ func TestCreateProject_FromParent_UsesRepoBaseBranches(t *testing.T) {
 	}
 }
 
-func TestCreateProject_AlreadyExists(t *testing.T) {
+func TestCreateWorkspace_AlreadyExists(t *testing.T) {
 	ctx := context.Background()
 	store := newMockStore()
 	opener := newMockOpener()
 
-	ws := &co.Workspace{
-		Name:     "test-ws",
+	proj := &co.Project{
+		Name:     "test-proj",
 		RootPath: "/root",
-		Projects: []co.Project{
+		Workspaces: []co.Workspace{
 			{Name: "existing"},
 		},
 	}
-	store.workspaces["test-ws"] = ws
+	store.projects["test-proj"] = proj
 
 	coord := New(store, opener)
 
-	_, err := coord.CreateProject(ctx, ws, "existing", CreateProjectOptions{})
-	if !errors.Is(err, co.ErrProjectExists) {
-		t.Errorf("expected ErrProjectExists, got %v", err)
+	_, err := coord.CreateWorkspace(ctx, proj, "existing", CreateWorkspaceOptions{})
+	if !errors.Is(err, co.ErrWorkspaceExists) {
+		t.Errorf("expected ErrWorkspaceExists, got %v", err)
 	}
 }
 
-func TestCreateProject_ParentNotFound(t *testing.T) {
+func TestCreateWorkspace_ParentNotFound(t *testing.T) {
 	ctx := context.Background()
 	store := newMockStore()
 	opener := newMockOpener()
 
-	ws := &co.Workspace{
-		Name:     "test-ws",
+	proj := &co.Project{
+		Name:     "test-proj",
 		RootPath: "/root",
 	}
-	store.workspaces["test-ws"] = ws
+	store.projects["test-proj"] = proj
 
 	coord := New(store, opener)
 
-	_, err := coord.CreateProject(ctx, ws, "child", CreateProjectOptions{
-		FromProject: "nonexistent",
+	_, err := coord.CreateWorkspace(ctx, proj, "child", CreateWorkspaceOptions{
+		FromWorkspace: "nonexistent",
 	})
-	if !errors.Is(err, co.ErrParentProjectNotFound) {
-		t.Errorf("expected ErrParentProjectNotFound, got %v", err)
+	if !errors.Is(err, co.ErrParentWorkspaceNotFound) {
+		t.Errorf("expected ErrParentWorkspaceNotFound, got %v", err)
 	}
 }
 
-func TestCreateProject_PartialFailure(t *testing.T) {
+func TestCreateWorkspace_PartialFailure(t *testing.T) {
 	ctx := context.Background()
 	store := newMockStore()
 	opener := newMockOpener()
@@ -522,21 +522,21 @@ func TestCreateProject_PartialFailure(t *testing.T) {
 	opener.addRepo(repo1)
 	opener.addRepo(repo2)
 
-	ws := &co.Workspace{
-		Name:     "test-ws",
+	proj := &co.Project{
+		Name:     "test-proj",
 		RootPath: "/root",
 		Repositories: []co.Repository{
 			{Name: "repo1", Path: "/root/repo1", DefaultBranch: "main"},
 			{Name: "repo2", Path: "/root/repo2", DefaultBranch: "main"},
 		},
 	}
-	store.workspaces["test-ws"] = ws
+	store.projects["test-proj"] = proj
 
 	coord := New(store, opener)
 
-	result, err := coord.CreateProject(ctx, ws, "feature-1", CreateProjectOptions{})
+	result, err := coord.CreateWorkspace(ctx, proj, "feature-1", CreateWorkspaceOptions{})
 	if err != nil {
-		t.Fatalf("CreateProject failed: %v", err)
+		t.Fatalf("CreateWorkspace failed: %v", err)
 	}
 
 	if len(result.FailedRepos) != 1 {
@@ -547,16 +547,16 @@ func TestCreateProject_PartialFailure(t *testing.T) {
 	}
 
 	// repo1 should still be created
-	if result.Project.RepoStates["repo1"].Status != co.RepoStatusCreated {
+	if result.Workspace.RepoStates["repo1"].Status != co.RepoStatusCreated {
 		t.Error("expected repo1 to be created")
 	}
 	// repo2 should be marked as failed
-	if result.Project.RepoStates["repo2"].Status != co.RepoStatusFailed {
+	if result.Workspace.RepoStates["repo2"].Status != co.RepoStatusFailed {
 		t.Error("expected repo2 to be failed")
 	}
 }
 
-func TestDeleteProject(t *testing.T) {
+func TestDeleteWorkspace(t *testing.T) {
 	ctx := context.Background()
 	store := newMockStore()
 	opener := newMockOpener()
@@ -564,19 +564,19 @@ func TestDeleteProject(t *testing.T) {
 	repo1 := newMockRepository("/root/repo1", "main", "abc123")
 	opener.addRepo(repo1)
 
-	ws := &co.Workspace{
-		Name:     "test-ws",
+	proj := &co.Project{
+		Name:     "test-proj",
 		RootPath: "/root",
 		Repositories: []co.Repository{
 			{Name: "repo1", Path: "/root/repo1", DefaultBranch: "main"},
 		},
-		Projects: []co.Project{
+		Workspaces: []co.Workspace{
 			{
 				Name: "to-delete",
-				Path: "/tmp/projects/test-ws/to-delete",
+				Path: "/tmp/workspaces/test-proj/to-delete",
 				RepoStates: map[string]co.RepoState{
 					"repo1": {
-						WorktreePath: "/tmp/projects/test-ws/to-delete/repo1",
+						WorktreePath: "/tmp/workspaces/test-proj/to-delete/repo1",
 						BranchName:   "co/to-delete",
 						Status:       co.RepoStatusCreated,
 					},
@@ -585,13 +585,13 @@ func TestDeleteProject(t *testing.T) {
 			},
 		},
 	}
-	store.workspaces["test-ws"] = ws
+	store.projects["test-proj"] = proj
 
 	coord := New(store, opener)
 
-	result, err := coord.DeleteProject(ctx, ws, "to-delete", false)
+	result, err := coord.DeleteWorkspace(ctx, proj, "to-delete", false)
 	if err != nil {
-		t.Fatalf("DeleteProject failed: %v", err)
+		t.Fatalf("DeleteWorkspace failed: %v", err)
 	}
 
 	if len(result.FailedWorktrees) != 0 {
@@ -601,55 +601,55 @@ func TestDeleteProject(t *testing.T) {
 		t.Errorf("expected no failed branches, got %v", result.FailedBranches)
 	}
 
-	// Verify project removed from workspace
-	if len(ws.Projects) != 0 {
-		t.Errorf("expected 0 projects in workspace, got %d", len(ws.Projects))
+	// Verify workspace removed from project
+	if len(proj.Workspaces) != 0 {
+		t.Errorf("expected 0 workspaces in project, got %d", len(proj.Workspaces))
 	}
 }
 
-func TestDeleteProject_NotFound(t *testing.T) {
+func TestDeleteWorkspace_NotFound(t *testing.T) {
 	ctx := context.Background()
 	store := newMockStore()
 	opener := newMockOpener()
 
-	ws := &co.Workspace{
-		Name:     "test-ws",
+	proj := &co.Project{
+		Name:     "test-proj",
 		RootPath: "/root",
 	}
-	store.workspaces["test-ws"] = ws
+	store.projects["test-proj"] = proj
 
 	coord := New(store, opener)
 
-	_, err := coord.DeleteProject(ctx, ws, "nonexistent", false)
-	if !errors.Is(err, co.ErrProjectNotFound) {
-		t.Errorf("expected ErrProjectNotFound, got %v", err)
+	_, err := coord.DeleteWorkspace(ctx, proj, "nonexistent", false)
+	if !errors.Is(err, co.ErrWorkspaceNotFound) {
+		t.Errorf("expected ErrWorkspaceNotFound, got %v", err)
 	}
 }
 
-func TestDeleteProject_HasSubProject(t *testing.T) {
+func TestDeleteWorkspace_HasSubWorkspace(t *testing.T) {
 	ctx := context.Background()
 	store := newMockStore()
 	opener := newMockOpener()
 
-	ws := &co.Workspace{
-		Name:     "test-ws",
+	proj := &co.Project{
+		Name:     "test-proj",
 		RootPath: "/root",
-		Projects: []co.Project{
+		Workspaces: []co.Workspace{
 			{Name: "parent"},
-			{Name: "child", ParentProject: "parent"},
+			{Name: "child", ParentWorkspace: "parent"},
 		},
 	}
-	store.workspaces["test-ws"] = ws
+	store.projects["test-proj"] = proj
 
 	coord := New(store, opener)
 
-	_, err := coord.DeleteProject(ctx, ws, "parent", false)
+	_, err := coord.DeleteWorkspace(ctx, proj, "parent", false)
 	if err == nil {
-		t.Error("expected error when deleting project with sub-projects")
+		t.Error("expected error when deleting workspace with sub-workspaces")
 	}
 }
 
-func TestGetWorkspaceStatus(t *testing.T) {
+func TestGetProjectStatus(t *testing.T) {
 	ctx := context.Background()
 	store := newMockStore()
 	opener := newMockOpener()
@@ -660,8 +660,8 @@ func TestGetWorkspaceStatus(t *testing.T) {
 	opener.addRepo(repo1)
 	opener.addRepo(repo2)
 
-	ws := &co.Workspace{
-		Name:     "test-ws",
+	proj := &co.Project{
+		Name:     "test-proj",
 		RootPath: "/root",
 		Repositories: []co.Repository{
 			{Name: "repo1", Path: "/root/repo1", DefaultBranch: "main"},
@@ -671,13 +671,13 @@ func TestGetWorkspaceStatus(t *testing.T) {
 
 	coord := New(store, opener)
 
-	status, err := coord.GetWorkspaceStatus(ctx, ws)
+	status, err := coord.GetProjectStatus(ctx, proj)
 	if err != nil {
-		t.Fatalf("GetWorkspaceStatus failed: %v", err)
+		t.Fatalf("GetProjectStatus failed: %v", err)
 	}
 
-	if status.Workspace != ws {
-		t.Error("expected status to reference same workspace")
+	if status.Project != proj {
+		t.Error("expected status to reference same project")
 	}
 	if len(status.RepoStatuses) != 2 {
 		t.Errorf("expected 2 repo statuses, got %d", len(status.RepoStatuses))
@@ -699,7 +699,7 @@ func TestGetWorkspaceStatus(t *testing.T) {
 	}
 }
 
-func TestGetWorkspaceStatus_IsDirtyError(t *testing.T) {
+func TestGetProjectStatus_IsDirtyError(t *testing.T) {
 	ctx := context.Background()
 	store := newMockStore()
 	opener := newMockOpener()
@@ -708,8 +708,8 @@ func TestGetWorkspaceStatus_IsDirtyError(t *testing.T) {
 	repo1.isDirtyErr = errors.New("status check failed")
 	opener.addRepo(repo1)
 
-	ws := &co.Workspace{
-		Name:     "test-ws",
+	proj := &co.Project{
+		Name:     "test-proj",
 		RootPath: "/root",
 		Repositories: []co.Repository{
 			{Name: "repo1", Path: "/root/repo1", DefaultBranch: "main"},
@@ -718,9 +718,9 @@ func TestGetWorkspaceStatus_IsDirtyError(t *testing.T) {
 
 	coord := New(store, opener)
 
-	status, err := coord.GetWorkspaceStatus(ctx, ws)
+	status, err := coord.GetProjectStatus(ctx, proj)
 	if err != nil {
-		t.Fatalf("GetWorkspaceStatus failed: %v", err)
+		t.Fatalf("GetProjectStatus failed: %v", err)
 	}
 
 	if len(status.RepoStatuses) != 1 {
@@ -731,7 +731,7 @@ func TestGetWorkspaceStatus_IsDirtyError(t *testing.T) {
 	}
 }
 
-func TestGetProjectStatus(t *testing.T) {
+func TestGetWorkspaceStatus(t *testing.T) {
 	ctx := context.Background()
 	store := newMockStore()
 	opener := newMockOpener()
@@ -739,19 +739,19 @@ func TestGetProjectStatus(t *testing.T) {
 	repo1 := newMockRepository("/root/repo1", "main", "abc123")
 	opener.addRepo(repo1)
 
-	ws := &co.Workspace{
-		Name:     "test-ws",
+	proj := &co.Project{
+		Name:     "test-proj",
 		RootPath: "/root",
 		Repositories: []co.Repository{
 			{Name: "repo1", Path: "/root/repo1", DefaultBranch: "main"},
 		},
-		Projects: []co.Project{
+		Workspaces: []co.Workspace{
 			{
-				Name: "test-project",
+				Name: "test-workspace",
 				RepoStates: map[string]co.RepoState{
 					"repo1": {
-						WorktreePath: "/tmp/projects/test-ws/test-project/repo1",
-						BranchName:   "co/test-project",
+						WorktreePath: "/tmp/workspaces/test-proj/test-workspace/repo1",
+						BranchName:   "co/test-workspace",
 						Status:       co.RepoStatusCreated,
 					},
 				},
@@ -761,134 +761,134 @@ func TestGetProjectStatus(t *testing.T) {
 
 	coord := New(store, opener)
 
-	status, err := coord.GetProjectStatus(ctx, ws, "test-project")
+	status, err := coord.GetWorkspaceStatus(ctx, proj, "test-workspace")
 	if err != nil {
-		t.Fatalf("GetProjectStatus failed: %v", err)
+		t.Fatalf("GetWorkspaceStatus failed: %v", err)
 	}
 
-	if status.Project.Name != "test-project" {
-		t.Errorf("expected project name 'test-project', got %q", status.Project.Name)
+	if status.Workspace.Name != "test-workspace" {
+		t.Errorf("expected workspace name 'test-workspace', got %q", status.Workspace.Name)
 	}
 	if len(status.RepoStatuses) != 1 {
 		t.Errorf("expected 1 repo status, got %d", len(status.RepoStatuses))
 	}
 }
 
-func TestGetProjectStatus_NotFound(t *testing.T) {
+func TestGetWorkspaceStatus_NotFound(t *testing.T) {
 	ctx := context.Background()
 	store := newMockStore()
 	opener := newMockOpener()
 
-	ws := &co.Workspace{
-		Name:     "test-ws",
+	proj := &co.Project{
+		Name:     "test-proj",
 		RootPath: "/root",
 	}
 
 	coord := New(store, opener)
 
-	_, err := coord.GetProjectStatus(ctx, ws, "nonexistent")
-	if !errors.Is(err, co.ErrProjectNotFound) {
-		t.Errorf("expected ErrProjectNotFound, got %v", err)
-	}
-}
-
-func TestListProjects(t *testing.T) {
-	store := newMockStore()
-	opener := newMockOpener()
-
-	ws := &co.Workspace{
-		Name: "test-ws",
-		Projects: []co.Project{
-			{Name: "project-1"},
-			{Name: "project-2"},
-		},
-	}
-
-	coord := New(store, opener)
-
-	projects := coord.ListProjects(ws)
-	if len(projects) != 2 {
-		t.Errorf("expected 2 projects, got %d", len(projects))
-	}
-}
-
-func TestGetProject(t *testing.T) {
-	store := newMockStore()
-	opener := newMockOpener()
-
-	ws := &co.Workspace{
-		Name: "test-ws",
-		Projects: []co.Project{
-			{Name: "project-1"},
-			{Name: "project-2"},
-		},
-	}
-
-	coord := New(store, opener)
-
-	project, err := coord.GetProject(ws, "project-1")
-	if err != nil {
-		t.Fatalf("GetProject failed: %v", err)
-	}
-	if project.Name != "project-1" {
-		t.Errorf("expected project name 'project-1', got %q", project.Name)
-	}
-
-	_, err = coord.GetProject(ws, "nonexistent")
-	if !errors.Is(err, co.ErrProjectNotFound) {
-		t.Errorf("expected ErrProjectNotFound, got %v", err)
-	}
-}
-
-func TestGetWorkspace(t *testing.T) {
-	ctx := context.Background()
-	store := newMockStore()
-	opener := newMockOpener()
-
-	store.workspaces["test-ws"] = &co.Workspace{
-		Name:     "test-ws",
-		RootPath: "/root",
-	}
-
-	coord := New(store, opener)
-
-	ws, err := coord.GetWorkspace(ctx, "/root")
-	if err != nil {
-		t.Fatalf("GetWorkspace failed: %v", err)
-	}
-	if ws.Name != "test-ws" {
-		t.Errorf("expected workspace name 'test-ws', got %q", ws.Name)
-	}
-
-	_, err = coord.GetWorkspace(ctx, "/nonexistent")
+	_, err := coord.GetWorkspaceStatus(ctx, proj, "nonexistent")
 	if !errors.Is(err, co.ErrWorkspaceNotFound) {
 		t.Errorf("expected ErrWorkspaceNotFound, got %v", err)
 	}
 }
 
-func TestDeleteProject_DirtyRepo(t *testing.T) {
+func TestListWorkspaces(t *testing.T) {
+	store := newMockStore()
+	opener := newMockOpener()
+
+	proj := &co.Project{
+		Name: "test-proj",
+		Workspaces: []co.Workspace{
+			{Name: "workspace-1"},
+			{Name: "workspace-2"},
+		},
+	}
+
+	coord := New(store, opener)
+
+	workspaces := coord.ListWorkspaces(proj)
+	if len(workspaces) != 2 {
+		t.Errorf("expected 2 workspaces, got %d", len(workspaces))
+	}
+}
+
+func TestGetWorkspace(t *testing.T) {
+	store := newMockStore()
+	opener := newMockOpener()
+
+	proj := &co.Project{
+		Name: "test-proj",
+		Workspaces: []co.Workspace{
+			{Name: "workspace-1"},
+			{Name: "workspace-2"},
+		},
+	}
+
+	coord := New(store, opener)
+
+	workspace, err := coord.GetWorkspace(proj, "workspace-1")
+	if err != nil {
+		t.Fatalf("GetWorkspace failed: %v", err)
+	}
+	if workspace.Name != "workspace-1" {
+		t.Errorf("expected workspace name 'workspace-1', got %q", workspace.Name)
+	}
+
+	_, err = coord.GetWorkspace(proj, "nonexistent")
+	if !errors.Is(err, co.ErrWorkspaceNotFound) {
+		t.Errorf("expected ErrWorkspaceNotFound, got %v", err)
+	}
+}
+
+func TestGetProject(t *testing.T) {
+	ctx := context.Background()
+	store := newMockStore()
+	opener := newMockOpener()
+
+	store.projects["test-proj"] = &co.Project{
+		Name:     "test-proj",
+		RootPath: "/root",
+	}
+
+	coord := New(store, opener)
+
+	proj, err := coord.GetProject(ctx, "/root")
+	if err != nil {
+		t.Fatalf("GetProject failed: %v", err)
+	}
+	if proj.Name != "test-proj" {
+		t.Errorf("expected project name 'test-proj', got %q", proj.Name)
+	}
+
+	_, err = coord.GetProject(ctx, "/nonexistent")
+	if !errors.Is(err, co.ErrProjectNotFound) {
+		t.Errorf("expected ErrProjectNotFound, got %v", err)
+	}
+}
+
+func TestDeleteWorkspace_DirtyRepo(t *testing.T) {
 	ctx := context.Background()
 	store := newMockStore()
 	opener := newMockOpener()
 
 	// Create a mock repo for the worktree path (dirty)
-	worktreeRepo := newMockRepository("/tmp/projects/test-ws/to-delete/repo1", "co/to-delete", "abc123")
+	worktreeRepo := newMockRepository("/tmp/workspaces/test-proj/to-delete/repo1", "co/to-delete", "abc123")
 	worktreeRepo.dirty = true
-	opener.repos["/tmp/projects/test-ws/to-delete/repo1"] = worktreeRepo
+	opener.repos["/tmp/workspaces/test-proj/to-delete/repo1"] = worktreeRepo
 
-	ws := &co.Workspace{
-		Name:     "test-ws",
+	proj := &co.Project{
+		Name:     "test-proj",
 		RootPath: "/root",
 		Repositories: []co.Repository{
 			{Name: "repo1", Path: "/root/repo1", DefaultBranch: "main"},
 		},
-		Projects: []co.Project{
+		Workspaces: []co.Workspace{
 			{
 				Name: "to-delete",
-				Path: "/tmp/projects/test-ws/to-delete",
+				Path: "/tmp/workspaces/test-proj/to-delete",
 				RepoStates: map[string]co.RepoState{
 					"repo1": {
-						WorktreePath: "/tmp/projects/test-ws/to-delete/repo1",
+						WorktreePath: "/tmp/workspaces/test-proj/to-delete/repo1",
 						BranchName:   "co/to-delete",
 						Status:       co.RepoStatusCreated,
 					},
@@ -897,47 +897,47 @@ func TestDeleteProject_DirtyRepo(t *testing.T) {
 			},
 		},
 	}
-	store.workspaces["test-ws"] = ws
+	store.projects["test-proj"] = proj
 
 	coord := New(store, opener)
 
 	// Should fail without force
-	_, err := coord.DeleteProject(ctx, ws, "to-delete", false)
-	if !errors.Is(err, co.ErrProjectDirty) {
-		t.Errorf("expected ErrProjectDirty, got %v", err)
+	_, err := coord.DeleteWorkspace(ctx, proj, "to-delete", false)
+	if !errors.Is(err, co.ErrWorkspaceDirty) {
+		t.Errorf("expected ErrWorkspaceDirty, got %v", err)
 	}
 
-	// Project should still exist
-	if len(ws.Projects) != 1 {
-		t.Error("project should not have been deleted")
+	// Workspace should still exist
+	if len(proj.Workspaces) != 1 {
+		t.Error("workspace should not have been deleted")
 	}
 }
 
-func TestDeleteProject_DirtyRepoWithForce(t *testing.T) {
+func TestDeleteWorkspace_DirtyRepoWithForce(t *testing.T) {
 	ctx := context.Background()
 	store := newMockStore()
 	opener := newMockOpener()
 
 	// Create mock repos
 	rootRepo := newMockRepository("/root/repo1", "main", "abc123")
-	worktreeRepo := newMockRepository("/tmp/projects/test-ws/to-delete/repo1", "co/to-delete", "abc123")
+	worktreeRepo := newMockRepository("/tmp/workspaces/test-proj/to-delete/repo1", "co/to-delete", "abc123")
 	worktreeRepo.dirty = true
 	opener.repos["/root/repo1"] = rootRepo
-	opener.repos["/tmp/projects/test-ws/to-delete/repo1"] = worktreeRepo
+	opener.repos["/tmp/workspaces/test-proj/to-delete/repo1"] = worktreeRepo
 
-	ws := &co.Workspace{
-		Name:     "test-ws",
+	proj := &co.Project{
+		Name:     "test-proj",
 		RootPath: "/root",
 		Repositories: []co.Repository{
 			{Name: "repo1", Path: "/root/repo1", DefaultBranch: "main"},
 		},
-		Projects: []co.Project{
+		Workspaces: []co.Workspace{
 			{
 				Name: "to-delete",
-				Path: "/tmp/projects/test-ws/to-delete",
+				Path: "/tmp/workspaces/test-proj/to-delete",
 				RepoStates: map[string]co.RepoState{
 					"repo1": {
-						WorktreePath: "/tmp/projects/test-ws/to-delete/repo1",
+						WorktreePath: "/tmp/workspaces/test-proj/to-delete/repo1",
 						BranchName:   "co/to-delete",
 						Status:       co.RepoStatusCreated,
 					},
@@ -946,63 +946,63 @@ func TestDeleteProject_DirtyRepoWithForce(t *testing.T) {
 			},
 		},
 	}
-	store.workspaces["test-ws"] = ws
+	store.projects["test-proj"] = proj
 
 	coord := New(store, opener)
 
 	// Should succeed with force
-	_, err := coord.DeleteProject(ctx, ws, "to-delete", true)
+	_, err := coord.DeleteWorkspace(ctx, proj, "to-delete", true)
 	if err != nil {
-		t.Fatalf("DeleteProject with force failed: %v", err)
+		t.Fatalf("DeleteWorkspace with force failed: %v", err)
 	}
 
-	// Project should be deleted
-	if len(ws.Projects) != 0 {
-		t.Error("project should have been deleted")
+	// Workspace should be deleted
+	if len(proj.Workspaces) != 0 {
+		t.Error("workspace should have been deleted")
 	}
 }
 
-func TestGetCurrentProject(t *testing.T) {
+func TestGetCurrentWorkspace(t *testing.T) {
 	ctx := context.Background()
 	store := newMockStore()
 	opener := newMockOpener()
 
-	store.workspaces["test-ws"] = &co.Workspace{
-		Name:     "test-ws",
+	store.projects["test-proj"] = &co.Project{
+		Name:     "test-proj",
 		RootPath: "/root",
-		Projects: []co.Project{
+		Workspaces: []co.Workspace{
 			{
 				Name: "feature-1",
-				Path: "/tmp/projects/test-ws/feature-1",
+				Path: "/tmp/workspaces/test-proj/feature-1",
 			},
 		},
 	}
 
 	coord := New(store, opener)
 
-	t.Run("InProject", func(t *testing.T) {
-		ws, name, err := coord.GetCurrentProject(ctx, "/tmp/projects/test-ws/feature-1/repo1")
+	t.Run("InWorkspace", func(t *testing.T) {
+		proj, name, err := coord.GetCurrentWorkspace(ctx, "/tmp/workspaces/test-proj/feature-1/repo1")
 		if err != nil {
-			t.Fatalf("GetCurrentProject failed: %v", err)
+			t.Fatalf("GetCurrentWorkspace failed: %v", err)
 		}
-		if ws == nil {
-			t.Fatal("expected workspace to be returned")
+		if proj == nil {
+			t.Fatal("expected project to be returned")
 		}
 		if name != "feature-1" {
-			t.Errorf("expected project name 'feature-1', got %q", name)
+			t.Errorf("expected workspace name 'feature-1', got %q", name)
 		}
 	})
 
-	t.Run("NotInProject", func(t *testing.T) {
-		ws, name, err := coord.GetCurrentProject(ctx, "/some/other/path")
+	t.Run("NotInWorkspace", func(t *testing.T) {
+		proj, name, err := coord.GetCurrentWorkspace(ctx, "/some/other/path")
 		if err != nil {
-			t.Fatalf("GetCurrentProject failed: %v", err)
+			t.Fatalf("GetCurrentWorkspace failed: %v", err)
 		}
-		if ws != nil {
-			t.Error("expected nil workspace")
+		if proj != nil {
+			t.Error("expected nil project")
 		}
 		if name != "" {
-			t.Errorf("expected empty project name, got %q", name)
+			t.Errorf("expected empty workspace name, got %q", name)
 		}
 	})
 }

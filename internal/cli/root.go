@@ -15,11 +15,11 @@ var coord *coordinator.Coordinator
 // rootCmd represents the base command
 var rootCmd = &cobra.Command{
 	Use:   "co",
-	Short: "Git workspace and project management tool",
-	Long: `Coordinator (co) manages git workspaces and projects.
+	Short: "Git project and workspace management tool",
+	Long: `Coordinator (co) manages git projects and workspaces.
 
-A workspace is a collection of related git repositories.
-A project is a set of worktrees branched together across all repos.
+A project is a collection of related git repositories.
+A workspace is a set of worktrees branched together across all repos.
 
 This allows you to work on features that span multiple repositories
 while keeping your root repos clean on main/master.`,

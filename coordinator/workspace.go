@@ -3,93 +3,252 @@ package coordinator
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
+	"time"
 
 	co "github.com/christopher/co"
 )
 
-// InitWorkspaceResult contains the result of workspace initialization.
-type InitWorkspaceResult struct {
-	Workspace *co.Workspace
-	IsUpdate  bool // true if workspace was updated, false if created
+// CreateWorkspaceOptions contains options for creating a workspace.
+type CreateWorkspaceOptions struct {
+	FromWorkspace string // parent workspace name (empty = from default branch)
 }
 
-// InitWorkspace initializes or updates a workspace by discovering git repositories
-// in the given root path.
-func (c *Coordinator) InitWorkspace(ctx context.Context, name, rootPath string) (*InitWorkspaceResult, error) {
+// CreateWorkspaceResult contains the result of workspace creation.
+type CreateWorkspaceResult struct {
+	Workspace   *co.Workspace
+	FailedRepos []string
+}
+
+// CreateWorkspace creates a new workspace by creating worktrees in all project repositories.
+func (c *Coordinator) CreateWorkspace(ctx context.Context, proj *co.Project, name string, opts CreateWorkspaceOptions) (*CreateWorkspaceResult, error) {
 	// Check if workspace already exists
-	existing, err := c.Store.LoadWorkspace(name)
-	if err != nil && err != co.ErrWorkspaceNotFound {
-		return nil, fmt.Errorf("check existing workspace: %w", err)
+	for _, w := range proj.Workspaces {
+		if w.Name == name {
+			return nil, co.ErrWorkspaceExists
+		}
 	}
 
-	// Discover git repositories
-	repoPaths, err := c.Opener.Discover(ctx, rootPath)
-	if err != nil {
-		return nil, fmt.Errorf("discover repositories: %w", err)
+	// Determine base branch and parent workspace
+	var baseBranch string
+	var parentWorkspace string
+	parentBaseBranches := make(map[string]string)
+	if opts.FromWorkspace != "" {
+		// Find parent workspace
+		var parent *co.Workspace
+		for i := range proj.Workspaces {
+			if proj.Workspaces[i].Name == opts.FromWorkspace {
+				parent = &proj.Workspaces[i]
+				break
+			}
+		}
+		if parent == nil {
+			return nil, co.ErrParentWorkspaceNotFound
+		}
+		parentWorkspace = opts.FromWorkspace
+		// Use parent's branch as base
+		for repoName, state := range parent.RepoStates {
+			if state.BranchName == "" {
+				continue
+			}
+			parentBaseBranches[repoName] = state.BranchName
+			if baseBranch == "" {
+				baseBranch = state.BranchName
+			}
+		}
 	}
 
-	if len(repoPaths) == 0 {
-		return nil, co.ErrNoRepositories
+	// Create workspace
+	branchName := "co/" + name
+	if parentWorkspace != "" {
+		branchName = "co/" + parentWorkspace + "--" + name
+	}
+	if baseBranch == "" {
+		for _, repo := range proj.Repositories {
+			if repo.DefaultBranch != "" {
+				baseBranch = repo.DefaultBranch
+				break
+			}
+		}
 	}
 
-	// Build repository list
-	var repos []co.Repository
-	var warnings []string
-	for _, repoPath := range repoPaths {
-		repo, err := c.Opener.Open(ctx, repoPath)
+	workspacePath := filepath.Join(c.Store.WorkspacesPath(proj.Name), name)
+
+	workspace := co.Workspace{
+		Name:            name,
+		BaseBranch:      baseBranch,
+		ParentWorkspace: parentWorkspace,
+		Path:            workspacePath,
+		RepoStates:      make(map[string]co.RepoState),
+		CreatedAt:       time.Now(),
+	}
+
+	// Create worktrees for each repository
+	var failedRepos []string
+	for _, repo := range proj.Repositories {
+		repoObj, err := c.Opener.Open(ctx, repo.Path)
 		if err != nil {
-			warnings = append(warnings, fmt.Sprintf("could not open %s: %v", repoPath, err))
+			failedRepos = append(failedRepos, repo.Name)
+			workspace.RepoStates[repo.Name] = co.RepoState{
+				Status: co.RepoStatusFailed,
+			}
 			continue
 		}
 
-		defaultBranch, err := repo.DefaultBranch(ctx)
-		if err != nil {
-			defaultBranch = "main" // fallback
+		worktreePath := filepath.Join(workspacePath, repo.Name)
+
+		// Determine the base for this worktree
+		wtBaseBranch := ""
+		if parentWorkspace != "" {
+			wtBaseBranch = parentBaseBranches[repo.Name]
+		}
+		if wtBaseBranch == "" {
+			wtBaseBranch = repo.DefaultBranch
 		}
 
-		repos = append(repos, co.Repository{
-			Name:          filepath.Base(repoPath),
-			Path:          repoPath,
-			DefaultBranch: defaultBranch,
+		err = repoObj.CreateWorktree(ctx, worktreePath, branchName, WorktreeOptions{
+			CreateBranch: true,
+			BaseBranch:   wtBaseBranch,
 		})
+		if err != nil {
+			failedRepos = append(failedRepos, repo.Name)
+			workspace.RepoStates[repo.Name] = co.RepoState{
+				Status: co.RepoStatusFailed,
+			}
+			continue
+		}
+
+		head, _ := repoObj.Head(ctx)
+		workspace.RepoStates[repo.Name] = co.RepoState{
+			WorktreePath: worktreePath,
+			BranchName:   branchName,
+			CommitHash:   head,
+			Status:       co.RepoStatusCreated,
+		}
 	}
 
-	if len(repos) == 0 {
-		return nil, co.ErrNoRepositories
+	// Save workspace to project
+	proj.Workspaces = append(proj.Workspaces, workspace)
+	if err := c.Store.SaveProject(proj); err != nil {
+		return nil, fmt.Errorf("save project: %w", err)
 	}
 
-	// Create or update workspace
-	ws := &co.Workspace{
-		Name:         name,
-		RootPath:     rootPath,
-		Repositories: repos,
-	}
-
-	// Preserve existing projects and copy_path if updating
-	isUpdate := existing != nil
-	if isUpdate {
-		ws.Projects = existing.Projects
-		ws.CopyPath = existing.CopyPath
-		ws.Description = existing.Description
-	}
-
-	// Save workspace
-	if err := c.Store.SaveWorkspace(ws); err != nil {
-		return nil, fmt.Errorf("save workspace: %w", err)
-	}
-
-	return &InitWorkspaceResult{
-		Workspace: ws,
-		IsUpdate:  isUpdate,
+	return &CreateWorkspaceResult{
+		Workspace:   &proj.Workspaces[len(proj.Workspaces)-1],
+		FailedRepos: failedRepos,
 	}, nil
 }
 
-// GetWorkspace finds the workspace that contains the given path.
-func (c *Coordinator) GetWorkspace(ctx context.Context, path string) (*co.Workspace, error) {
-	ws, err := c.Store.FindWorkspaceByPath(path)
-	if err != nil {
-		return nil, err
+// DeleteWorkspaceResult contains the result of workspace deletion.
+type DeleteWorkspaceResult struct {
+	FailedWorktrees []string // repos where worktree removal failed
+	FailedBranches  []string // repos where branch deletion failed
+}
+
+// DeleteWorkspace removes a workspace's worktrees and branches.
+func (c *Coordinator) DeleteWorkspace(ctx context.Context, proj *co.Project, name string, force bool) (*DeleteWorkspaceResult, error) {
+	// Find workspace
+	var workspaceIdx int = -1
+	var workspace *co.Workspace
+	for i := range proj.Workspaces {
+		if proj.Workspaces[i].Name == name {
+			workspaceIdx = i
+			workspace = &proj.Workspaces[i]
+			break
+		}
 	}
-	return ws, nil
+	if workspace == nil {
+		return nil, co.ErrWorkspaceNotFound
+	}
+
+	// Check for sub-workspaces
+	for _, w := range proj.Workspaces {
+		if w.ParentWorkspace == name {
+			return nil, fmt.Errorf("workspace '%s' has sub-workspace '%s'; delete it first", name, w.Name)
+		}
+	}
+
+	// Check for uncommitted changes unless force is set
+	if !force {
+		for repoName, state := range workspace.RepoStates {
+			if state.Status != co.RepoStatusCreated {
+				continue
+			}
+			// Open the worktree repo to check if dirty
+			repoObj, err := c.Opener.Open(ctx, state.WorktreePath)
+			if err != nil {
+				// Can't open - skip dirty check for this repo
+				continue
+			}
+			dirty, err := repoObj.IsDirty(ctx)
+			if err != nil {
+				continue
+			}
+			if dirty {
+				return nil, fmt.Errorf("%w: %s has uncommitted changes (use --force to override)", co.ErrWorkspaceDirty, repoName)
+			}
+		}
+	}
+
+	result := &DeleteWorkspaceResult{}
+
+	// Remove worktrees and branches
+	for repoName, state := range workspace.RepoStates {
+		if state.Status != co.RepoStatusCreated {
+			continue
+		}
+
+		// Find the repo
+		var repo co.Repository
+		for _, r := range proj.Repositories {
+			if r.Name == repoName {
+				repo = r
+				break
+			}
+		}
+
+		repoObj, err := c.Opener.Open(ctx, repo.Path)
+		if err != nil {
+			result.FailedWorktrees = append(result.FailedWorktrees, repoName)
+			continue
+		}
+
+		// Remove worktree
+		if err := repoObj.RemoveWorktree(ctx, state.WorktreePath); err != nil {
+			result.FailedWorktrees = append(result.FailedWorktrees, repoName)
+		}
+
+		// Delete branch
+		if err := repoObj.DeleteBranch(ctx, state.BranchName, force); err != nil {
+			result.FailedBranches = append(result.FailedBranches, repoName)
+		}
+	}
+
+	// Remove workspace directory
+	_ = os.RemoveAll(workspace.Path)
+
+	// Remove workspace from project
+	proj.Workspaces = append(proj.Workspaces[:workspaceIdx], proj.Workspaces[workspaceIdx+1:]...)
+	if err := c.Store.SaveProject(proj); err != nil {
+		return nil, fmt.Errorf("save project: %w", err)
+	}
+
+	return result, nil
+}
+
+// ListWorkspaces returns all workspaces in a project.
+// This is a pure data operation with no I/O.
+func (c *Coordinator) ListWorkspaces(proj *co.Project) []co.Workspace {
+	return proj.Workspaces
+}
+
+// GetWorkspace returns a workspace by name.
+func (c *Coordinator) GetWorkspace(proj *co.Project, name string) (*co.Workspace, error) {
+	for i := range proj.Workspaces {
+		if proj.Workspaces[i].Name == name {
+			return &proj.Workspaces[i], nil
+		}
+	}
+	return nil, co.ErrWorkspaceNotFound
 }

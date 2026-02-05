@@ -1,27 +1,18 @@
 package co
 
-import "time"
-
-// Project - a worktree-based branch of the workspace
+// Project defines a collection of repositories
 type Project struct {
-	Name          string               `yaml:"name"`
-	BaseBranch    string               `yaml:"base_branch"`      // "main" or parent project branch
-	ParentProject string               `yaml:"parent,omitempty"` // for sub-projects
-	Path          string               `yaml:"path"`             // ~/.co/projects/ws/project/
-	RepoStates    map[string]RepoState `yaml:"repo_states"`
-	CreatedAt     time.Time            `yaml:"created_at"`
+	Name         string       `yaml:"name"`
+	Description  string       `yaml:"description,omitempty"`
+	RootPath     string       `yaml:"root_path"`           // Where root repos live
+	Repositories []Repository `yaml:"repositories"`        // Auto-discovered repos
+	CopyPath     string       `yaml:"copy_path,omitempty"` // Path to copy to all workspaces
+	Workspaces   []Workspace  `yaml:"workspaces,omitempty"`
 }
 
-// RepoState tracks worktree state for a single repo in a project
-type RepoState struct {
-	WorktreePath string `yaml:"worktree_path"`
-	BranchName   string `yaml:"branch_name"` // co/<project-name>
-	CommitHash   string `yaml:"commit_hash"`
-	Status       string `yaml:"status"` // created, failed
+// Repository - a single git repo in the project
+type Repository struct {
+	Name          string `yaml:"name"`           // directory name
+	Path          string `yaml:"path"`           // absolute path in root
+	DefaultBranch string `yaml:"default_branch"` // e.g., "main"
 }
-
-// RepoStatus constants
-const (
-	RepoStatusCreated = "created"
-	RepoStatusFailed  = "failed"
-)

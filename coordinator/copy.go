@@ -10,33 +10,33 @@ import (
 	co "github.com/christopher/co"
 )
 
-// CopyResult contains the result of copying files to a project.
+// CopyResult contains the result of copying files to a workspace.
 type CopyResult struct {
 	Copied  int
 	Skipped int
 	Errors  map[string]error // repo name -> error
 }
 
-// ErrNoCopyPath indicates no copy_path is configured for the workspace.
+// ErrNoCopyPath indicates no copy_path is configured for the project.
 var ErrNoCopyPath = fmt.Errorf("no copy_path configured")
 
-// CopyProjectFiles copies the workspace's copy_path from root repos to project worktrees.
-func (c *Coordinator) CopyProjectFiles(ctx context.Context, ws *co.Workspace, projectName string) (*CopyResult, error) {
+// CopyWorkspaceFiles copies the project's copy_path from root repos to workspace worktrees.
+func (c *Coordinator) CopyWorkspaceFiles(ctx context.Context, proj *co.Project, workspaceName string) (*CopyResult, error) {
 	// Check copy_path is configured
-	if ws.CopyPath == "" {
+	if proj.CopyPath == "" {
 		return nil, ErrNoCopyPath
 	}
 
-	// Find project
-	var project *co.Project
-	for i := range ws.Projects {
-		if ws.Projects[i].Name == projectName {
-			project = &ws.Projects[i]
+	// Find workspace
+	var workspace *co.Workspace
+	for i := range proj.Workspaces {
+		if proj.Workspaces[i].Name == workspaceName {
+			workspace = &proj.Workspaces[i]
 			break
 		}
 	}
-	if project == nil {
-		return nil, co.ErrProjectNotFound
+	if workspace == nil {
+		return nil, co.ErrWorkspaceNotFound
 	}
 
 	result := &CopyResult{
@@ -44,15 +44,15 @@ func (c *Coordinator) CopyProjectFiles(ctx context.Context, ws *co.Workspace, pr
 	}
 
 	// Copy files from each repo
-	for _, repo := range ws.Repositories {
-		state, ok := project.RepoStates[repo.Name]
+	for _, repo := range proj.Repositories {
+		state, ok := workspace.RepoStates[repo.Name]
 		if !ok || state.Status != co.RepoStatusCreated {
 			result.Skipped++
 			continue
 		}
 
-		srcPath := filepath.Join(repo.Path, ws.CopyPath)
-		dstPath := filepath.Join(state.WorktreePath, ws.CopyPath)
+		srcPath := filepath.Join(repo.Path, proj.CopyPath)
+		dstPath := filepath.Join(state.WorktreePath, proj.CopyPath)
 
 		// Check if source exists
 		srcInfo, err := os.Stat(srcPath)

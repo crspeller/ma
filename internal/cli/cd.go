@@ -9,17 +9,17 @@ import (
 )
 
 var cdCmd = &cobra.Command{
-	Use:   "cd [project]",
-	Short: "Print project path for cd",
-	Long: `Print the path to a project directory for use with cd.
+	Use:   "cd [workspace]",
+	Short: "Print workspace path for cd",
+	Long: `Print the path to a workspace directory for use with cd.
 
-Usage with shell: cd "$(co cd projectname)"
+Usage with shell: cd "$(co cd workspacename)"
 
-If no project name is given and you are in a project directory,
-prints the current project's root path.`,
+If no workspace name is given and you are in a workspace directory,
+prints the current workspace's root path.`,
 	Args:              cobra.MaximumNArgs(1),
 	RunE:              runCd,
-	ValidArgsFunction: completeProjectNames,
+	ValidArgsFunction: completeWorkspaceNames,
 }
 
 func init() {
@@ -34,46 +34,46 @@ func runCd(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("get working directory: %w", err)
 	}
 
-	var projectName string
+	var workspaceName string
 	if len(args) > 0 {
-		projectName = args[0]
+		workspaceName = args[0]
 	}
 
-	// If no project name given, try to detect current project
-	if projectName == "" {
-		ws, name, err := coord.GetCurrentProject(ctx, cwd)
+	// If no workspace name given, try to detect current workspace
+	if workspaceName == "" {
+		proj, name, err := coord.GetCurrentWorkspace(ctx, cwd)
 		if err != nil {
-			return fmt.Errorf("get current project: %w", err)
+			return fmt.Errorf("get current workspace: %w", err)
 		}
 		if name == "" {
-			return fmt.Errorf("not in a project directory and no project name specified")
+			return fmt.Errorf("not in a workspace directory and no workspace name specified")
 		}
-		// Get the project to print its path
-		project, err := coord.GetProject(ws, name)
+		// Get the workspace to print its path
+		workspace, err := coord.GetWorkspace(proj, name)
 		if err != nil {
 			return err
 		}
-		fmt.Println(project.Path)
+		fmt.Println(workspace.Path)
 		return nil
 	}
 
-	// Project name given - find workspace first
-	ws, err := coord.GetWorkspace(ctx, cwd)
+	// Workspace name given - find project first
+	proj, err := coord.GetProject(ctx, cwd)
 	if err != nil {
-		return fmt.Errorf("find workspace: %w", err)
+		return fmt.Errorf("find project: %w", err)
 	}
 
-	project, err := coord.GetProject(ws, projectName)
+	workspace, err := coord.GetWorkspace(proj, workspaceName)
 	if err != nil {
 		return err
 	}
 
-	fmt.Println(project.Path)
+	fmt.Println(workspace.Path)
 	return nil
 }
 
-// completeProjectNames provides shell completion for project names
-func completeProjectNames(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+// completeWorkspaceNames provides shell completion for workspace names
+func completeWorkspaceNames(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 	if len(args) > 0 {
 		return nil, cobra.ShellCompDirectiveNoFileComp
 	}
@@ -84,15 +84,15 @@ func completeProjectNames(cmd *cobra.Command, args []string, toComplete string) 
 		return nil, cobra.ShellCompDirectiveError
 	}
 
-	ws, err := coord.GetWorkspace(ctx, cwd)
+	proj, err := coord.GetProject(ctx, cwd)
 	if err != nil {
 		return nil, cobra.ShellCompDirectiveError
 	}
 
-	projects := coord.ListProjects(ws)
+	workspaces := coord.ListWorkspaces(proj)
 	var names []string
-	for _, p := range projects {
-		names = append(names, p.Name)
+	for _, w := range workspaces {
+		names = append(names, w.Name)
 	}
 
 	return names, cobra.ShellCompDirectiveNoFileComp

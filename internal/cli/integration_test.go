@@ -61,16 +61,16 @@ func runGit(t *testing.T, dir string, args ...string) string {
 	return string(output)
 }
 
-// setupTestEnv creates a temp workspace with git repos and an empty CO_HOME.
-// Returns the workspace directory and CO_HOME path.
-func setupTestEnv(t *testing.T, repoNames ...string) (workspaceDir, coHome string) {
+// setupTestEnv creates a temp project with git repos and an empty CO_HOME.
+// Returns the project directory and CO_HOME path.
+func setupTestEnv(t *testing.T, repoNames ...string) (projectDir, coHome string) {
 	t.Helper()
 
-	workspaceDir = t.TempDir()
+	projectDir = t.TempDir()
 	coHome = t.TempDir()
 
 	for _, name := range repoNames {
-		repoPath := filepath.Join(workspaceDir, name)
+		repoPath := filepath.Join(projectDir, name)
 		if err := os.MkdirAll(repoPath, 0755); err != nil {
 			t.Fatalf("mkdir %s: %v", repoPath, err)
 		}
@@ -89,13 +89,13 @@ func setupTestEnv(t *testing.T, repoNames ...string) (workspaceDir, coHome strin
 		runGit(t, repoPath, "commit", "-m", "Initial commit")
 	}
 
-	return workspaceDir, coHome
+	return projectDir, coHome
 }
 
 func TestIntegration_Init(t *testing.T) {
-	workspaceDir, coHome := setupTestEnv(t, "repo1", "repo2")
+	projectDir, coHome := setupTestEnv(t, "repo1", "repo2")
 
-	stdout, stderr, err := runCo(t, workspaceDir, coHome, "init", "test-ws")
+	stdout, stderr, err := runCo(t, projectDir, coHome, "init", "test-proj")
 	if err != nil {
 		t.Fatalf("co init failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
 	}
@@ -111,26 +111,26 @@ func TestIntegration_Init(t *testing.T) {
 		t.Errorf("expected output to mention 2 repositories, got: %s", stdout)
 	}
 
-	// Verify workspace.yaml created
-	wsFile := filepath.Join(coHome, "workspaces", "test-ws", "workspace.yaml")
-	if _, err := os.Stat(wsFile); os.IsNotExist(err) {
-		t.Errorf("expected workspace file at %s", wsFile)
+	// Verify project.yaml created
+	projFile := filepath.Join(coHome, "projects", "test-proj", "project.yaml")
+	if _, err := os.Stat(projFile); os.IsNotExist(err) {
+		t.Errorf("expected project file at %s", projFile)
 	}
 }
 
-func TestIntegration_ProjectCreate(t *testing.T) {
-	workspaceDir, coHome := setupTestEnv(t, "repo1", "repo2")
+func TestIntegration_WorkspaceCreate(t *testing.T) {
+	projectDir, coHome := setupTestEnv(t, "repo1", "repo2")
 
-	// Initialize workspace first
-	_, _, err := runCo(t, workspaceDir, coHome, "init", "test-ws")
+	// Initialize project first
+	_, _, err := runCo(t, projectDir, coHome, "init", "test-proj")
 	if err != nil {
 		t.Fatalf("co init failed: %v", err)
 	}
 
-	// Create project
-	stdout, stderr, err := runCo(t, workspaceDir, coHome, "project", "create", "feature-1")
+	// Create workspace
+	stdout, stderr, err := runCo(t, projectDir, coHome, "workspace", "create", "feature-1")
 	if err != nil {
-		t.Fatalf("co project create failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
+		t.Fatalf("co workspace create failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
 	}
 
 	// Check output
@@ -141,15 +141,15 @@ func TestIntegration_ProjectCreate(t *testing.T) {
 		t.Errorf("expected output to indicate creation, got: %s", stdout)
 	}
 
-	// Verify worktrees created in CO_HOME/projects/
-	projectDir := filepath.Join(coHome, "projects", "test-ws", "feature-1")
-	if _, err := os.Stat(projectDir); os.IsNotExist(err) {
-		t.Errorf("expected project directory at %s", projectDir)
+	// Verify worktrees created in CO_HOME/workspaces/
+	workspaceDir := filepath.Join(coHome, "workspaces", "test-proj", "feature-1")
+	if _, err := os.Stat(workspaceDir); os.IsNotExist(err) {
+		t.Errorf("expected workspace directory at %s", workspaceDir)
 	}
 
 	// Verify both repo worktrees exist
-	repo1Wt := filepath.Join(projectDir, "repo1")
-	repo2Wt := filepath.Join(projectDir, "repo2")
+	repo1Wt := filepath.Join(workspaceDir, "repo1")
+	repo2Wt := filepath.Join(workspaceDir, "repo2")
 	if _, err := os.Stat(repo1Wt); os.IsNotExist(err) {
 		t.Errorf("expected worktree at %s", repo1Wt)
 	}
@@ -158,24 +158,24 @@ func TestIntegration_ProjectCreate(t *testing.T) {
 	}
 
 	// Verify branches created in git repos
-	repo1Path := filepath.Join(workspaceDir, "repo1")
+	repo1Path := filepath.Join(projectDir, "repo1")
 	branches := runGit(t, repo1Path, "branch")
 	if !strings.Contains(branches, "co/feature-1") {
 		t.Errorf("expected branch co/feature-1 in repo1, got: %s", branches)
 	}
 }
 
-func TestIntegration_ProjectList(t *testing.T) {
-	workspaceDir, coHome := setupTestEnv(t, "repo1")
+func TestIntegration_WorkspaceList(t *testing.T) {
+	projectDir, coHome := setupTestEnv(t, "repo1")
 
-	// Initialize workspace and create project
-	_, _, _ = runCo(t, workspaceDir, coHome, "init", "test-ws")
-	_, _, _ = runCo(t, workspaceDir, coHome, "project", "create", "feature-1")
+	// Initialize project and create workspace
+	_, _, _ = runCo(t, projectDir, coHome, "init", "test-proj")
+	_, _, _ = runCo(t, projectDir, coHome, "workspace", "create", "feature-1")
 
-	// List projects
-	stdout, stderr, err := runCo(t, workspaceDir, coHome, "project", "list")
+	// List workspaces
+	stdout, stderr, err := runCo(t, projectDir, coHome, "workspace", "list")
 	if err != nil {
-		t.Fatalf("co project list failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
+		t.Fatalf("co workspace list failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
 	}
 
 	if !strings.Contains(stdout, "feature-1") {
@@ -183,23 +183,23 @@ func TestIntegration_ProjectList(t *testing.T) {
 	}
 }
 
-func TestIntegration_ProjectDelete(t *testing.T) {
-	workspaceDir, coHome := setupTestEnv(t, "repo1")
+func TestIntegration_WorkspaceDelete(t *testing.T) {
+	projectDir, coHome := setupTestEnv(t, "repo1")
 
-	// Initialize workspace and create project
-	_, _, _ = runCo(t, workspaceDir, coHome, "init", "test-ws")
-	_, _, _ = runCo(t, workspaceDir, coHome, "project", "create", "feature-1")
+	// Initialize project and create workspace
+	_, _, _ = runCo(t, projectDir, coHome, "init", "test-proj")
+	_, _, _ = runCo(t, projectDir, coHome, "workspace", "create", "feature-1")
 
-	// Verify project exists before deletion
-	projectDir := filepath.Join(coHome, "projects", "test-ws", "feature-1")
-	if _, err := os.Stat(projectDir); os.IsNotExist(err) {
-		t.Fatalf("project directory should exist before deletion")
+	// Verify workspace exists before deletion
+	workspaceDir := filepath.Join(coHome, "workspaces", "test-proj", "feature-1")
+	if _, err := os.Stat(workspaceDir); os.IsNotExist(err) {
+		t.Fatalf("workspace directory should exist before deletion")
 	}
 
-	// Delete project
-	stdout, stderr, err := runCo(t, workspaceDir, coHome, "project", "delete", "feature-1")
+	// Delete workspace
+	stdout, stderr, err := runCo(t, projectDir, coHome, "workspace", "delete", "feature-1")
 	if err != nil {
-		t.Fatalf("co project delete failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
+		t.Fatalf("co workspace delete failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
 	}
 
 	if !strings.Contains(stdout, "Deleted") {
@@ -207,12 +207,12 @@ func TestIntegration_ProjectDelete(t *testing.T) {
 	}
 
 	// Verify worktree directory removed
-	if _, err := os.Stat(projectDir); !os.IsNotExist(err) {
-		t.Errorf("expected project directory to be removed")
+	if _, err := os.Stat(workspaceDir); !os.IsNotExist(err) {
+		t.Errorf("expected workspace directory to be removed")
 	}
 
 	// Verify branch deleted
-	repo1Path := filepath.Join(workspaceDir, "repo1")
+	repo1Path := filepath.Join(projectDir, "repo1")
 	branches := runGit(t, repo1Path, "branch")
 	if strings.Contains(branches, "co/feature-1") {
 		t.Errorf("expected branch co/feature-1 to be deleted, got: %s", branches)
@@ -220,20 +220,20 @@ func TestIntegration_ProjectDelete(t *testing.T) {
 }
 
 func TestIntegration_Status(t *testing.T) {
-	workspaceDir, coHome := setupTestEnv(t, "repo1", "repo2")
+	projectDir, coHome := setupTestEnv(t, "repo1", "repo2")
 
-	// Initialize workspace
-	_, _, _ = runCo(t, workspaceDir, coHome, "init", "test-ws")
+	// Initialize project
+	_, _, _ = runCo(t, projectDir, coHome, "init", "test-proj")
 
 	// Get status
-	stdout, stderr, err := runCo(t, workspaceDir, coHome, "status")
+	stdout, stderr, err := runCo(t, projectDir, coHome, "status")
 	if err != nil {
 		t.Fatalf("co status failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
 	}
 
-	// Check workspace info displayed
-	if !strings.Contains(stdout, "test-ws") {
-		t.Errorf("expected status to show workspace name, got: %s", stdout)
+	// Check project info displayed
+	if !strings.Contains(stdout, "test-proj") {
+		t.Errorf("expected status to show project name, got: %s", stdout)
 	}
 	if !strings.Contains(stdout, "repo1") {
 		t.Errorf("expected status to show repo1, got: %s", stdout)
@@ -243,59 +243,59 @@ func TestIntegration_Status(t *testing.T) {
 	}
 }
 
-func TestIntegration_ProjectFromParent(t *testing.T) {
-	workspaceDir, coHome := setupTestEnv(t, "repo1")
+func TestIntegration_WorkspaceFromParent(t *testing.T) {
+	projectDir, coHome := setupTestEnv(t, "repo1")
 
-	// Initialize workspace and create parent project
-	_, _, _ = runCo(t, workspaceDir, coHome, "init", "test-ws")
-	_, _, _ = runCo(t, workspaceDir, coHome, "project", "create", "parent")
+	// Initialize project and create parent workspace
+	_, _, _ = runCo(t, projectDir, coHome, "init", "test-proj")
+	_, _, _ = runCo(t, projectDir, coHome, "workspace", "create", "parent")
 
-	// Create child project from parent
-	stdout, stderr, err := runCo(t, workspaceDir, coHome, "project", "create", "child", "--from", "parent")
+	// Create child workspace from parent
+	stdout, stderr, err := runCo(t, projectDir, coHome, "workspace", "create", "child", "--from", "parent")
 	if err != nil {
-		t.Fatalf("co project create --from failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
+		t.Fatalf("co workspace create --from failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
 	}
 
-	// Verify child project created
+	// Verify child workspace created
 	if !strings.Contains(stdout, "child") {
-		t.Errorf("expected output to mention child project, got: %s", stdout)
+		t.Errorf("expected output to mention child workspace, got: %s", stdout)
 	}
 
 	// Verify branch naming (co/parent--child)
-	repo1Path := filepath.Join(workspaceDir, "repo1")
+	repo1Path := filepath.Join(projectDir, "repo1")
 	branches := runGit(t, repo1Path, "branch")
 	if !strings.Contains(branches, "co/parent--child") {
 		t.Errorf("expected branch co/parent--child, got: %s", branches)
 	}
 
-	// Verify project list shows parent relationship
-	stdout, _, _ = runCo(t, workspaceDir, coHome, "project", "list")
+	// Verify workspace list shows parent relationship
+	stdout, _, _ = runCo(t, projectDir, coHome, "workspace", "list")
 	if !strings.Contains(stdout, "from parent") {
-		t.Errorf("expected project list to show parent relationship, got: %s", stdout)
+		t.Errorf("expected workspace list to show parent relationship, got: %s", stdout)
 	}
 }
 
 func TestIntegration_PartialFailure(t *testing.T) {
-	workspaceDir, coHome := setupTestEnv(t, "repo1", "repo2")
+	projectDir, coHome := setupTestEnv(t, "repo1", "repo2")
 
-	// Initialize workspace
-	_, _, _ = runCo(t, workspaceDir, coHome, "init", "test-ws")
+	// Initialize project
+	_, _, _ = runCo(t, projectDir, coHome, "init", "test-proj")
 
 	// Make repo2 inaccessible by removing .git directory
-	repo2GitDir := filepath.Join(workspaceDir, "repo2", ".git")
+	repo2GitDir := filepath.Join(projectDir, "repo2", ".git")
 	if err := os.RemoveAll(repo2GitDir); err != nil {
 		t.Fatalf("failed to remove .git: %v", err)
 	}
 
-	// Create project - should partially succeed
-	stdout, stderr, err := runCo(t, workspaceDir, coHome, "project", "create", "feature-1")
+	// Create workspace - should partially succeed
+	stdout, stderr, err := runCo(t, projectDir, coHome, "workspace", "create", "feature-1")
 
 	// The command might succeed (partial success) or fail entirely
 	// depending on how the coordinator handles errors
 	output := stdout + stderr
 
 	// repo1 should still succeed
-	repo1Wt := filepath.Join(coHome, "projects", "test-ws", "feature-1", "repo1")
+	repo1Wt := filepath.Join(coHome, "workspaces", "test-proj", "feature-1", "repo1")
 	if _, statErr := os.Stat(repo1Wt); os.IsNotExist(statErr) {
 		// If repo1 worktree doesn't exist, check if we got an error
 		if err == nil {
@@ -314,91 +314,91 @@ func TestIntegration_PartialFailure(t *testing.T) {
 }
 
 func TestIntegration_CdCommand(t *testing.T) {
-	workspaceDir, coHome := setupTestEnv(t, "repo1")
+	projectDir, coHome := setupTestEnv(t, "repo1")
 
-	// Initialize workspace and create project
-	_, _, _ = runCo(t, workspaceDir, coHome, "init", "test-ws")
-	_, _, _ = runCo(t, workspaceDir, coHome, "project", "create", "feature-1")
+	// Initialize project and create workspace
+	_, _, _ = runCo(t, projectDir, coHome, "init", "test-proj")
+	_, _, _ = runCo(t, projectDir, coHome, "workspace", "create", "feature-1")
 
-	projectDir := filepath.Join(coHome, "projects", "test-ws", "feature-1")
+	workspaceDir := filepath.Join(coHome, "workspaces", "test-proj", "feature-1")
 
-	t.Run("WithProjectName", func(t *testing.T) {
-		stdout, stderr, err := runCo(t, workspaceDir, coHome, "cd", "feature-1")
+	t.Run("WithWorkspaceName", func(t *testing.T) {
+		stdout, stderr, err := runCo(t, projectDir, coHome, "cd", "feature-1")
 		if err != nil {
 			t.Fatalf("co cd failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
 		}
-		if strings.TrimSpace(stdout) != projectDir {
-			t.Errorf("expected path %s, got %s", projectDir, strings.TrimSpace(stdout))
+		if strings.TrimSpace(stdout) != workspaceDir {
+			t.Errorf("expected path %s, got %s", workspaceDir, strings.TrimSpace(stdout))
 		}
 	})
 
-	t.Run("FromProjectDir", func(t *testing.T) {
-		// Run from inside project directory
-		stdout, stderr, err := runCo(t, projectDir, coHome, "cd")
+	t.Run("FromWorkspaceDir", func(t *testing.T) {
+		// Run from inside workspace directory
+		stdout, stderr, err := runCo(t, workspaceDir, coHome, "cd")
 		if err != nil {
 			t.Fatalf("co cd failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
 		}
-		if strings.TrimSpace(stdout) != projectDir {
-			t.Errorf("expected path %s, got %s", projectDir, strings.TrimSpace(stdout))
+		if strings.TrimSpace(stdout) != workspaceDir {
+			t.Errorf("expected path %s, got %s", workspaceDir, strings.TrimSpace(stdout))
 		}
 	})
 }
 
-func TestIntegration_StatusFromProjectDir(t *testing.T) {
-	workspaceDir, coHome := setupTestEnv(t, "repo1")
+func TestIntegration_StatusFromWorkspaceDir(t *testing.T) {
+	projectDir, coHome := setupTestEnv(t, "repo1")
 
-	// Initialize workspace and create project
-	_, _, _ = runCo(t, workspaceDir, coHome, "init", "test-ws")
-	_, _, _ = runCo(t, workspaceDir, coHome, "project", "create", "feature-1")
+	// Initialize project and create workspace
+	_, _, _ = runCo(t, projectDir, coHome, "init", "test-proj")
+	_, _, _ = runCo(t, projectDir, coHome, "workspace", "create", "feature-1")
 
-	projectDir := filepath.Join(coHome, "projects", "test-ws", "feature-1")
+	workspaceDir := filepath.Join(coHome, "workspaces", "test-proj", "feature-1")
 
-	// Run status from project directory (should show project status automatically)
-	stdout, stderr, err := runCo(t, projectDir, coHome, "status")
+	// Run status from workspace directory (should show workspace status automatically)
+	stdout, stderr, err := runCo(t, workspaceDir, coHome, "status")
 	if err != nil {
 		t.Fatalf("co status failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
 	}
 
-	// Should show project status, not workspace status
-	if !strings.Contains(stdout, "Project: feature-1") {
-		t.Errorf("expected project status output, got: %s", stdout)
+	// Should show workspace status, not project status
+	if !strings.Contains(stdout, "Workspace: feature-1") {
+		t.Errorf("expected workspace status output, got: %s", stdout)
 	}
 }
 
-func TestIntegration_DeleteFromProjectDir(t *testing.T) {
-	workspaceDir, coHome := setupTestEnv(t, "repo1")
+func TestIntegration_DeleteFromWorkspaceDir(t *testing.T) {
+	projectDir, coHome := setupTestEnv(t, "repo1")
 
-	// Initialize workspace and create project
-	_, _, _ = runCo(t, workspaceDir, coHome, "init", "test-ws")
-	_, _, _ = runCo(t, workspaceDir, coHome, "project", "create", "feature-1")
+	// Initialize project and create workspace
+	_, _, _ = runCo(t, projectDir, coHome, "init", "test-proj")
+	_, _, _ = runCo(t, projectDir, coHome, "workspace", "create", "feature-1")
 
-	projectDir := filepath.Join(coHome, "projects", "test-ws", "feature-1")
+	workspaceDir := filepath.Join(coHome, "workspaces", "test-proj", "feature-1")
 
-	// Run delete from project directory without specifying name
-	stdout, stderr, err := runCo(t, projectDir, coHome, "project", "delete")
+	// Run delete from workspace directory without specifying name
+	stdout, stderr, err := runCo(t, workspaceDir, coHome, "workspace", "delete")
 	if err != nil {
-		t.Fatalf("co project delete failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
+		t.Fatalf("co workspace delete failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
 	}
 
-	if !strings.Contains(stdout, "Deleted project 'feature-1'") {
+	if !strings.Contains(stdout, "Deleted workspace 'feature-1'") {
 		t.Errorf("expected deletion confirmation, got: %s", stdout)
 	}
 
-	// Verify project directory removed
-	if _, err := os.Stat(projectDir); !os.IsNotExist(err) {
-		t.Error("expected project directory to be removed")
+	// Verify workspace directory removed
+	if _, err := os.Stat(workspaceDir); !os.IsNotExist(err) {
+		t.Error("expected workspace directory to be removed")
 	}
 }
 
-func TestIntegration_DeleteDirtyProject(t *testing.T) {
-	workspaceDir, coHome := setupTestEnv(t, "repo1")
+func TestIntegration_DeleteDirtyWorkspace(t *testing.T) {
+	projectDir, coHome := setupTestEnv(t, "repo1")
 
-	// Initialize workspace and create project
-	_, _, _ = runCo(t, workspaceDir, coHome, "init", "test-ws")
-	_, _, _ = runCo(t, workspaceDir, coHome, "project", "create", "feature-1")
+	// Initialize project and create workspace
+	_, _, _ = runCo(t, projectDir, coHome, "init", "test-proj")
+	_, _, _ = runCo(t, projectDir, coHome, "workspace", "create", "feature-1")
 
-	projectDir := filepath.Join(coHome, "projects", "test-ws", "feature-1")
-	worktreeDir := filepath.Join(projectDir, "repo1")
+	workspaceDir := filepath.Join(coHome, "workspaces", "test-proj", "feature-1")
+	worktreeDir := filepath.Join(workspaceDir, "repo1")
 
 	// Make the worktree dirty by creating an untracked file
 	dirtyFile := filepath.Join(worktreeDir, "dirty.txt")
@@ -407,61 +407,61 @@ func TestIntegration_DeleteDirtyProject(t *testing.T) {
 	}
 
 	// Try to delete without force - should fail
-	_, stderr, err := runCo(t, workspaceDir, coHome, "project", "delete", "feature-1")
+	_, stderr, err := runCo(t, projectDir, coHome, "workspace", "delete", "feature-1")
 	if err == nil {
-		t.Fatal("expected delete to fail for dirty project")
+		t.Fatal("expected delete to fail for dirty workspace")
 	}
 	if !strings.Contains(stderr, "uncommitted changes") && !strings.Contains(stderr, "dirty") {
 		t.Errorf("expected error about uncommitted changes, got: %s", stderr)
 	}
 
-	// Project should still exist
-	if _, statErr := os.Stat(projectDir); os.IsNotExist(statErr) {
-		t.Error("project directory should still exist")
+	// Workspace should still exist
+	if _, statErr := os.Stat(workspaceDir); os.IsNotExist(statErr) {
+		t.Error("workspace directory should still exist")
 	}
 
 	// Delete with force - should succeed
-	stdout, stderr, err := runCo(t, workspaceDir, coHome, "project", "delete", "feature-1", "--force")
+	stdout, stderr, err := runCo(t, projectDir, coHome, "workspace", "delete", "feature-1", "--force")
 	if err != nil {
-		t.Fatalf("co project delete --force failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
+		t.Fatalf("co workspace delete --force failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
 	}
 
-	// Verify project directory removed
-	if _, statErr := os.Stat(projectDir); !os.IsNotExist(statErr) {
-		t.Error("expected project directory to be removed")
+	// Verify workspace directory removed
+	if _, statErr := os.Stat(workspaceDir); !os.IsNotExist(statErr) {
+		t.Error("expected workspace directory to be removed")
 	}
 }
 
-func TestIntegration_ProjectRemoveAlias(t *testing.T) {
-	workspaceDir, coHome := setupTestEnv(t, "repo1")
+func TestIntegration_WorkspaceRemoveAlias(t *testing.T) {
+	projectDir, coHome := setupTestEnv(t, "repo1")
 
-	// Initialize workspace and create project
-	_, _, _ = runCo(t, workspaceDir, coHome, "init", "test-ws")
-	_, _, _ = runCo(t, workspaceDir, coHome, "project", "create", "feature-1")
+	// Initialize project and create workspace
+	_, _, _ = runCo(t, projectDir, coHome, "init", "test-proj")
+	_, _, _ = runCo(t, projectDir, coHome, "workspace", "create", "feature-1")
 
-	projectDir := filepath.Join(coHome, "projects", "test-ws", "feature-1")
+	workspaceDir := filepath.Join(coHome, "workspaces", "test-proj", "feature-1")
 
 	// Use 'remove' alias instead of 'delete'
-	stdout, stderr, err := runCo(t, workspaceDir, coHome, "project", "remove", "feature-1")
+	stdout, stderr, err := runCo(t, projectDir, coHome, "workspace", "remove", "feature-1")
 	if err != nil {
-		t.Fatalf("co project remove failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
+		t.Fatalf("co workspace remove failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
 	}
 
 	if !strings.Contains(stdout, "Deleted") {
 		t.Errorf("expected deletion confirmation, got: %s", stdout)
 	}
 
-	// Verify project directory removed
-	if _, err := os.Stat(projectDir); !os.IsNotExist(err) {
-		t.Error("expected project directory to be removed")
+	// Verify workspace directory removed
+	if _, err := os.Stat(workspaceDir); !os.IsNotExist(err) {
+		t.Error("expected workspace directory to be removed")
 	}
 }
 
 func TestIntegration_Completion(t *testing.T) {
-	workspaceDir, coHome := setupTestEnv(t, "repo1")
+	projectDir, coHome := setupTestEnv(t, "repo1")
 
 	// Test that completion command works
-	stdout, stderr, err := runCo(t, workspaceDir, coHome, "completion", "bash")
+	stdout, stderr, err := runCo(t, projectDir, coHome, "completion", "bash")
 	if err != nil {
 		t.Fatalf("co completion bash failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
 	}

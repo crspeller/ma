@@ -13,13 +13,13 @@ import (
 // StorageVersion is the current config file version
 const StorageVersion = "1"
 
-// WorkspaceFile represents the on-disk format
-type WorkspaceFile struct {
-	Version   string       `yaml:"version"`
-	Workspace co.Workspace `yaml:",inline"`
+// ProjectFile represents the on-disk format
+type ProjectFile struct {
+	Version string     `yaml:"version"`
+	Project co.Project `yaml:",inline"`
 }
 
-// Store handles persistence of workspace configurations
+// Store handles persistence of project configurations
 type Store struct {
 	basePath string // ~/.co/
 }
@@ -38,78 +38,78 @@ func DefaultStore() (*Store, error) {
 	return NewStore(filepath.Join(home, ".co")), nil
 }
 
-// WorkspacePath returns the path to a workspace's config file
-func (s *Store) WorkspacePath(name string) string {
-	return filepath.Join(s.basePath, "workspaces", name, "workspace.yaml")
+// ProjectPath returns the path to a project's config file
+func (s *Store) ProjectPath(name string) string {
+	return filepath.Join(s.basePath, "projects", name, "project.yaml")
 }
 
-// ProjectsPath returns the base path for a workspace's projects
-func (s *Store) ProjectsPath(workspaceName string) string {
-	return filepath.Join(s.basePath, "projects", workspaceName)
+// WorkspacesPath returns the base path for a project's workspaces
+func (s *Store) WorkspacesPath(projectName string) string {
+	return filepath.Join(s.basePath, "workspaces", projectName)
 }
 
-// SaveWorkspace saves a workspace configuration to disk
-func (s *Store) SaveWorkspace(ws *co.Workspace) error {
-	path := s.WorkspacePath(ws.Name)
+// SaveProject saves a project configuration to disk
+func (s *Store) SaveProject(proj *co.Project) error {
+	path := s.ProjectPath(proj.Name)
 
 	// Create directory if needed
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
-		return fmt.Errorf("create workspace directory: %w", err)
+		return fmt.Errorf("create project directory: %w", err)
 	}
 
-	file := WorkspaceFile{
-		Version:   StorageVersion,
-		Workspace: *ws,
+	file := ProjectFile{
+		Version: StorageVersion,
+		Project: *proj,
 	}
 
 	data, err := yaml.Marshal(file)
 	if err != nil {
-		return fmt.Errorf("marshal workspace: %w", err)
+		return fmt.Errorf("marshal project: %w", err)
 	}
 
 	if err := os.WriteFile(path, data, 0644); err != nil {
-		return fmt.Errorf("write workspace file: %w", err)
+		return fmt.Errorf("write project file: %w", err)
 	}
 
 	return nil
 }
 
-// LoadWorkspace loads a workspace configuration from disk
-func (s *Store) LoadWorkspace(name string) (*co.Workspace, error) {
-	path := s.WorkspacePath(name)
+// LoadProject loads a project configuration from disk
+func (s *Store) LoadProject(name string) (*co.Project, error) {
+	path := s.ProjectPath(name)
 
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil, co.ErrWorkspaceNotFound
+			return nil, co.ErrProjectNotFound
 		}
-		return nil, fmt.Errorf("read workspace file: %w", err)
+		return nil, fmt.Errorf("read project file: %w", err)
 	}
 
-	var file WorkspaceFile
+	var file ProjectFile
 	if err := yaml.Unmarshal(data, &file); err != nil {
-		return nil, fmt.Errorf("unmarshal workspace: %w", err)
+		return nil, fmt.Errorf("unmarshal project: %w", err)
 	}
 
-	return &file.Workspace, nil
+	return &file.Project, nil
 }
 
-// WorkspaceExists checks if a workspace exists
-func (s *Store) WorkspaceExists(name string) bool {
-	_, err := os.Stat(s.WorkspacePath(name))
+// ProjectExists checks if a project exists
+func (s *Store) ProjectExists(name string) bool {
+	_, err := os.Stat(s.ProjectPath(name))
 	return err == nil
 }
 
-// ListWorkspaces returns all workspace names
-func (s *Store) ListWorkspaces() ([]string, error) {
-	wsDir := filepath.Join(s.basePath, "workspaces")
+// ListProjects returns all project names
+func (s *Store) ListProjects() ([]string, error) {
+	projDir := filepath.Join(s.basePath, "projects")
 
-	entries, err := os.ReadDir(wsDir)
+	entries, err := os.ReadDir(projDir)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil, nil
 		}
-		return nil, fmt.Errorf("read workspaces directory: %w", err)
+		return nil, fmt.Errorf("read projects directory: %w", err)
 	}
 
 	var names []string
@@ -122,19 +122,19 @@ func (s *Store) ListWorkspaces() ([]string, error) {
 	return names, nil
 }
 
-// DeleteWorkspace removes a workspace configuration (does not remove projects)
-func (s *Store) DeleteWorkspace(name string) error {
-	wsDir := filepath.Join(s.basePath, "workspaces", name)
-	if err := os.RemoveAll(wsDir); err != nil {
-		return fmt.Errorf("remove workspace directory: %w", err)
+// DeleteProject removes a project configuration (does not remove workspaces)
+func (s *Store) DeleteProject(name string) error {
+	projDir := filepath.Join(s.basePath, "projects", name)
+	if err := os.RemoveAll(projDir); err != nil {
+		return fmt.Errorf("remove project directory: %w", err)
 	}
 	return nil
 }
 
-// FindWorkspaceByPath finds a workspace that contains the given path.
-// It checks both the workspace root path and all project paths.
-func (s *Store) FindWorkspaceByPath(path string) (*co.Workspace, error) {
-	names, err := s.ListWorkspaces()
+// FindProjectByPath finds a project that contains the given path.
+// It checks both the project root path and all workspace paths.
+func (s *Store) FindProjectByPath(path string) (*co.Project, error) {
+	names, err := s.ListProjects()
 	if err != nil {
 		return nil, err
 	}
@@ -145,29 +145,29 @@ func (s *Store) FindWorkspaceByPath(path string) (*co.Workspace, error) {
 	}
 
 	for _, name := range names {
-		ws, err := s.LoadWorkspace(name)
+		proj, err := s.LoadProject(name)
 		if err != nil {
 			continue
 		}
-		// Check if path is within the workspace's root path
-		if absPath == ws.RootPath || isSubpath(ws.RootPath, absPath) {
-			return ws, nil
+		// Check if path is within the project's root path
+		if absPath == proj.RootPath || isSubpath(proj.RootPath, absPath) {
+			return proj, nil
 		}
-		// Check if path is within any project's path
-		for _, p := range ws.Projects {
-			if absPath == p.Path || isSubpath(p.Path, absPath) {
-				return ws, nil
+		// Check if path is within any workspace's path
+		for _, w := range proj.Workspaces {
+			if absPath == w.Path || isSubpath(w.Path, absPath) {
+				return proj, nil
 			}
 		}
 	}
 
-	return nil, co.ErrWorkspaceNotFound
+	return nil, co.ErrProjectNotFound
 }
 
-// FindProjectByPath finds the project that contains the given path.
-// Returns the workspace, project, and any error.
-func (s *Store) FindProjectByPath(path string) (*co.Workspace, *co.Project, error) {
-	names, err := s.ListWorkspaces()
+// FindWorkspaceByPath finds the workspace that contains the given path.
+// Returns the project, workspace, and any error.
+func (s *Store) FindWorkspaceByPath(path string) (*co.Project, *co.Workspace, error) {
+	names, err := s.ListProjects()
 	if err != nil {
 		return nil, nil, err
 	}
@@ -178,20 +178,20 @@ func (s *Store) FindProjectByPath(path string) (*co.Workspace, *co.Project, erro
 	}
 
 	for _, name := range names {
-		ws, err := s.LoadWorkspace(name)
+		proj, err := s.LoadProject(name)
 		if err != nil {
 			continue
 		}
-		// Check if path is within any project's path
-		for i := range ws.Projects {
-			p := &ws.Projects[i]
-			if absPath == p.Path || isSubpath(p.Path, absPath) {
-				return ws, p, nil
+		// Check if path is within any workspace's path
+		for i := range proj.Workspaces {
+			w := &proj.Workspaces[i]
+			if absPath == w.Path || isSubpath(w.Path, absPath) {
+				return proj, w, nil
 			}
 		}
 	}
 
-	return nil, nil, co.ErrProjectNotFound
+	return nil, nil, co.ErrWorkspaceNotFound
 }
 
 // isSubpath checks if child is a subpath of parent
