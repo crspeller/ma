@@ -2,51 +2,86 @@ package cli
 
 import (
 	"bytes"
-	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
-var coBinary string
-
-func TestMain(m *testing.M) {
-	// Build binary to temp location
-	tmpDir, err := os.MkdirTemp("", "co-test-*")
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Failed to create temp dir: %v\n", err)
-		os.Exit(1)
-	}
-	coBinary = filepath.Join(tmpDir, "co")
-
-	cmd := exec.Command("go", "build", "-o", coBinary, "../../cmd/co")
-	if output, err := cmd.CombinedOutput(); err != nil {
-		fmt.Fprintf(os.Stderr, "Failed to build co: %v\nOutput: %s\n", err, output)
-		os.RemoveAll(tmpDir)
-		os.Exit(1)
-	}
-
-	code := m.Run()
-	os.RemoveAll(tmpDir)
-	os.Exit(code)
-}
-
-// runCo executes the co CLI binary with the given arguments.
-// Returns stdout, stderr, and any error.
-func runCo(t *testing.T, dir, coHome string, args ...string) (string, string, error) {
+// runCoInProcess executes a co command in-process via cobra, capturing stdout/stderr.
+// This provides real coverage of the CLI code unlike out-of-process binary execution.
+func runCoInProcess(t *testing.T, dir, coHome string, args ...string) (string, string, error) {
 	t.Helper()
-	cmd := exec.Command(coBinary, args...)
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "CO_HOME="+coHome)
 
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
+	// Reset flag variables to defaults between invocations
+	fromWorkspace = ""
+	baseBranch = ""
+	forceDelete = false
 
-	err := cmd.Run()
-	return stdout.String(), stderr.String(), err
+	// Save and restore working directory
+	origDir, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("getwd: %v", err)
+	}
+	if err := os.Chdir(dir); err != nil {
+		t.Fatalf("chdir to %s: %v", dir, err)
+	}
+	defer os.Chdir(origDir)
+
+	// Set CO_HOME environment variable (restored on test cleanup)
+	t.Setenv("CO_HOME", coHome)
+
+	// Suppress cobra usage output on errors
+	rootCmd.SilenceUsage = true
+
+	// Capture stdout via pipe
+	origStdout := os.Stdout
+	stdoutR, stdoutW, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("stdout pipe: %v", err)
+	}
+	os.Stdout = stdoutW
+
+	// Capture stderr via pipe
+	origStderr := os.Stderr
+	stderrR, stderrW, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("stderr pipe: %v", err)
+	}
+	os.Stderr = stderrW
+
+	// Collect output in background to avoid pipe deadlocks
+	var stdoutBuf, stderrBuf bytes.Buffer
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		io.Copy(&stdoutBuf, stdoutR)
+	}()
+	go func() {
+		defer wg.Done()
+		io.Copy(&stderrBuf, stderrR)
+	}()
+
+	// Execute the cobra command tree
+	rootCmd.SetArgs(args)
+	cmdErr := rootCmd.Execute()
+
+	// Close write ends and restore real stdout/stderr
+	stdoutW.Close()
+	stderrW.Close()
+	os.Stdout = origStdout
+	os.Stderr = origStderr
+
+	// Wait for reader goroutines
+	wg.Wait()
+	stdoutR.Close()
+	stderrR.Close()
+
+	return stdoutBuf.String(), stderrBuf.String(), cmdErr
 }
 
 // runGit executes a git command in the given directory.
@@ -95,7 +130,7 @@ func setupTestEnv(t *testing.T, repoNames ...string) (projectDir, coHome string)
 func TestIntegration_Init(t *testing.T) {
 	projectDir, coHome := setupTestEnv(t, "repo1", "repo2")
 
-	stdout, stderr, err := runCo(t, projectDir, coHome, "init", "test-proj")
+	stdout, stderr, err := runCoInProcess(t, projectDir, coHome, "init", "test-proj")
 	if err != nil {
 		t.Fatalf("co init failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
 	}
@@ -122,13 +157,13 @@ func TestIntegration_WorkspaceCreate(t *testing.T) {
 	projectDir, coHome := setupTestEnv(t, "repo1", "repo2")
 
 	// Initialize project first
-	_, _, err := runCo(t, projectDir, coHome, "init", "test-proj")
+	_, _, err := runCoInProcess(t, projectDir, coHome, "init", "test-proj")
 	if err != nil {
 		t.Fatalf("co init failed: %v", err)
 	}
 
 	// Create workspace
-	stdout, stderr, err := runCo(t, projectDir, coHome, "workspace", "create", "feature-1")
+	stdout, stderr, err := runCoInProcess(t, projectDir, coHome, "workspace", "create", "feature-1")
 	if err != nil {
 		t.Fatalf("co workspace create failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
 	}
@@ -169,11 +204,11 @@ func TestIntegration_WorkspaceList(t *testing.T) {
 	projectDir, coHome := setupTestEnv(t, "repo1")
 
 	// Initialize project and create workspace
-	_, _, _ = runCo(t, projectDir, coHome, "init", "test-proj")
-	_, _, _ = runCo(t, projectDir, coHome, "workspace", "create", "feature-1")
+	_, _, _ = runCoInProcess(t, projectDir, coHome, "init", "test-proj")
+	_, _, _ = runCoInProcess(t, projectDir, coHome, "workspace", "create", "feature-1")
 
 	// List workspaces
-	stdout, stderr, err := runCo(t, projectDir, coHome, "workspace", "list")
+	stdout, stderr, err := runCoInProcess(t, projectDir, coHome, "workspace", "list")
 	if err != nil {
 		t.Fatalf("co workspace list failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
 	}
@@ -187,8 +222,8 @@ func TestIntegration_WorkspaceDelete(t *testing.T) {
 	projectDir, coHome := setupTestEnv(t, "repo1")
 
 	// Initialize project and create workspace
-	_, _, _ = runCo(t, projectDir, coHome, "init", "test-proj")
-	_, _, _ = runCo(t, projectDir, coHome, "workspace", "create", "feature-1")
+	_, _, _ = runCoInProcess(t, projectDir, coHome, "init", "test-proj")
+	_, _, _ = runCoInProcess(t, projectDir, coHome, "workspace", "create", "feature-1")
 
 	// Verify workspace exists before deletion
 	workspaceDir := filepath.Join(coHome, "workspaces", "test-proj", "feature-1")
@@ -197,7 +232,7 @@ func TestIntegration_WorkspaceDelete(t *testing.T) {
 	}
 
 	// Delete workspace
-	stdout, stderr, err := runCo(t, projectDir, coHome, "workspace", "delete", "feature-1")
+	stdout, stderr, err := runCoInProcess(t, projectDir, coHome, "workspace", "delete", "feature-1")
 	if err != nil {
 		t.Fatalf("co workspace delete failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
 	}
@@ -223,10 +258,10 @@ func TestIntegration_Status(t *testing.T) {
 	projectDir, coHome := setupTestEnv(t, "repo1", "repo2")
 
 	// Initialize project
-	_, _, _ = runCo(t, projectDir, coHome, "init", "test-proj")
+	_, _, _ = runCoInProcess(t, projectDir, coHome, "init", "test-proj")
 
 	// Get status
-	stdout, stderr, err := runCo(t, projectDir, coHome, "status")
+	stdout, stderr, err := runCoInProcess(t, projectDir, coHome, "status")
 	if err != nil {
 		t.Fatalf("co status failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
 	}
@@ -247,11 +282,11 @@ func TestIntegration_WorkspaceFromParent(t *testing.T) {
 	projectDir, coHome := setupTestEnv(t, "repo1")
 
 	// Initialize project and create parent workspace
-	_, _, _ = runCo(t, projectDir, coHome, "init", "test-proj")
-	_, _, _ = runCo(t, projectDir, coHome, "workspace", "create", "parent")
+	_, _, _ = runCoInProcess(t, projectDir, coHome, "init", "test-proj")
+	_, _, _ = runCoInProcess(t, projectDir, coHome, "workspace", "create", "parent")
 
 	// Create child workspace from parent
-	stdout, stderr, err := runCo(t, projectDir, coHome, "workspace", "create", "child", "--from", "parent")
+	stdout, stderr, err := runCoInProcess(t, projectDir, coHome, "workspace", "create", "child", "--from", "parent")
 	if err != nil {
 		t.Fatalf("co workspace create --from failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
 	}
@@ -269,7 +304,7 @@ func TestIntegration_WorkspaceFromParent(t *testing.T) {
 	}
 
 	// Verify workspace list shows parent relationship
-	stdout, _, _ = runCo(t, projectDir, coHome, "workspace", "list")
+	stdout, _, _ = runCoInProcess(t, projectDir, coHome, "workspace", "list")
 	if !strings.Contains(stdout, "from parent") {
 		t.Errorf("expected workspace list to show parent relationship, got: %s", stdout)
 	}
@@ -283,13 +318,13 @@ func TestIntegration_WorkspaceCreateWithBase(t *testing.T) {
 	runGit(t, repo1Path, "branch", "develop")
 
 	// Initialize project
-	_, _, err := runCo(t, projectDir, coHome, "init", "test-proj")
+	_, _, err := runCoInProcess(t, projectDir, coHome, "init", "test-proj")
 	if err != nil {
 		t.Fatalf("co init failed: %v", err)
 	}
 
 	// Create workspace with --base develop
-	stdout, stderr, err := runCo(t, projectDir, coHome, "workspace", "create", "feat", "--base", "develop")
+	stdout, stderr, err := runCoInProcess(t, projectDir, coHome, "workspace", "create", "feat", "--base", "develop")
 	if err != nil {
 		t.Fatalf("co workspace create --base failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
 	}
@@ -307,7 +342,7 @@ func TestIntegration_PartialFailure(t *testing.T) {
 	projectDir, coHome := setupTestEnv(t, "repo1", "repo2")
 
 	// Initialize project
-	_, _, _ = runCo(t, projectDir, coHome, "init", "test-proj")
+	_, _, _ = runCoInProcess(t, projectDir, coHome, "init", "test-proj")
 
 	// Make repo2 inaccessible by removing .git directory
 	repo2GitDir := filepath.Join(projectDir, "repo2", ".git")
@@ -316,7 +351,7 @@ func TestIntegration_PartialFailure(t *testing.T) {
 	}
 
 	// Create workspace - should partially succeed
-	stdout, stderr, err := runCo(t, projectDir, coHome, "workspace", "create", "feature-1")
+	stdout, stderr, err := runCoInProcess(t, projectDir, coHome, "workspace", "create", "feature-1")
 
 	// The command might succeed (partial success) or fail entirely
 	// depending on how the coordinator handles errors
@@ -345,13 +380,13 @@ func TestIntegration_CdCommand(t *testing.T) {
 	projectDir, coHome := setupTestEnv(t, "repo1")
 
 	// Initialize project and create workspace
-	_, _, _ = runCo(t, projectDir, coHome, "init", "test-proj")
-	_, _, _ = runCo(t, projectDir, coHome, "workspace", "create", "feature-1")
+	_, _, _ = runCoInProcess(t, projectDir, coHome, "init", "test-proj")
+	_, _, _ = runCoInProcess(t, projectDir, coHome, "workspace", "create", "feature-1")
 
 	workspaceDir := filepath.Join(coHome, "workspaces", "test-proj", "feature-1")
 
 	t.Run("WithWorkspaceName", func(t *testing.T) {
-		stdout, stderr, err := runCo(t, projectDir, coHome, "cd", "feature-1")
+		stdout, stderr, err := runCoInProcess(t, projectDir, coHome, "cd", "feature-1")
 		if err != nil {
 			t.Fatalf("co cd failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
 		}
@@ -363,7 +398,7 @@ func TestIntegration_CdCommand(t *testing.T) {
 
 	t.Run("FromWorkspaceDir", func(t *testing.T) {
 		// Run from inside workspace directory
-		stdout, stderr, err := runCo(t, workspaceDir, coHome, "cd")
+		stdout, stderr, err := runCoInProcess(t, workspaceDir, coHome, "cd")
 		if err != nil {
 			t.Fatalf("co cd failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
 		}
@@ -376,9 +411,9 @@ func TestIntegration_CdCommand(t *testing.T) {
 
 func TestIntegration_WorkspaceCreateAutoCD(t *testing.T) {
 	projectDir, coHome := setupTestEnv(t, "repo1")
-	_, _, _ = runCo(t, projectDir, coHome, "init", "test-proj")
+	_, _, _ = runCoInProcess(t, projectDir, coHome, "init", "test-proj")
 
-	stdout, stderr, err := runCo(t, projectDir, coHome, "workspace", "create", "feature-1")
+	stdout, stderr, err := runCoInProcess(t, projectDir, coHome, "workspace", "create", "feature-1")
 	if err != nil {
 		t.Fatalf("co workspace create failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
 	}
@@ -394,13 +429,13 @@ func TestIntegration_StatusFromWorkspaceDir(t *testing.T) {
 	projectDir, coHome := setupTestEnv(t, "repo1")
 
 	// Initialize project and create workspace
-	_, _, _ = runCo(t, projectDir, coHome, "init", "test-proj")
-	_, _, _ = runCo(t, projectDir, coHome, "workspace", "create", "feature-1")
+	_, _, _ = runCoInProcess(t, projectDir, coHome, "init", "test-proj")
+	_, _, _ = runCoInProcess(t, projectDir, coHome, "workspace", "create", "feature-1")
 
 	workspaceDir := filepath.Join(coHome, "workspaces", "test-proj", "feature-1")
 
 	// Run status from workspace directory (should show workspace status automatically)
-	stdout, stderr, err := runCo(t, workspaceDir, coHome, "status")
+	stdout, stderr, err := runCoInProcess(t, workspaceDir, coHome, "status")
 	if err != nil {
 		t.Fatalf("co status failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
 	}
@@ -415,13 +450,13 @@ func TestIntegration_DeleteFromWorkspaceDir(t *testing.T) {
 	projectDir, coHome := setupTestEnv(t, "repo1")
 
 	// Initialize project and create workspace
-	_, _, _ = runCo(t, projectDir, coHome, "init", "test-proj")
-	_, _, _ = runCo(t, projectDir, coHome, "workspace", "create", "feature-1")
+	_, _, _ = runCoInProcess(t, projectDir, coHome, "init", "test-proj")
+	_, _, _ = runCoInProcess(t, projectDir, coHome, "workspace", "create", "feature-1")
 
 	workspaceDir := filepath.Join(coHome, "workspaces", "test-proj", "feature-1")
 
 	// Run delete from workspace directory without specifying name
-	stdout, stderr, err := runCo(t, workspaceDir, coHome, "workspace", "delete")
+	stdout, stderr, err := runCoInProcess(t, workspaceDir, coHome, "workspace", "delete")
 	if err != nil {
 		t.Fatalf("co workspace delete failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
 	}
@@ -440,8 +475,8 @@ func TestIntegration_DeleteDirtyWorkspace(t *testing.T) {
 	projectDir, coHome := setupTestEnv(t, "repo1")
 
 	// Initialize project and create workspace
-	_, _, _ = runCo(t, projectDir, coHome, "init", "test-proj")
-	_, _, _ = runCo(t, projectDir, coHome, "workspace", "create", "feature-1")
+	_, _, _ = runCoInProcess(t, projectDir, coHome, "init", "test-proj")
+	_, _, _ = runCoInProcess(t, projectDir, coHome, "workspace", "create", "feature-1")
 
 	workspaceDir := filepath.Join(coHome, "workspaces", "test-proj", "feature-1")
 	worktreeDir := filepath.Join(workspaceDir, "repo1")
@@ -453,7 +488,7 @@ func TestIntegration_DeleteDirtyWorkspace(t *testing.T) {
 	}
 
 	// Try to delete without force - should fail
-	_, stderr, err := runCo(t, projectDir, coHome, "workspace", "delete", "feature-1")
+	_, stderr, err := runCoInProcess(t, projectDir, coHome, "workspace", "delete", "feature-1")
 	if err == nil {
 		t.Fatal("expected delete to fail for dirty workspace")
 	}
@@ -467,7 +502,7 @@ func TestIntegration_DeleteDirtyWorkspace(t *testing.T) {
 	}
 
 	// Delete with force - should succeed
-	stdout, stderr, err := runCo(t, projectDir, coHome, "workspace", "delete", "feature-1", "--force")
+	stdout, stderr, err := runCoInProcess(t, projectDir, coHome, "workspace", "delete", "feature-1", "--force")
 	if err != nil {
 		t.Fatalf("co workspace delete --force failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
 	}
@@ -482,13 +517,13 @@ func TestIntegration_WorkspaceRemoveAlias(t *testing.T) {
 	projectDir, coHome := setupTestEnv(t, "repo1")
 
 	// Initialize project and create workspace
-	_, _, _ = runCo(t, projectDir, coHome, "init", "test-proj")
-	_, _, _ = runCo(t, projectDir, coHome, "workspace", "create", "feature-1")
+	_, _, _ = runCoInProcess(t, projectDir, coHome, "init", "test-proj")
+	_, _, _ = runCoInProcess(t, projectDir, coHome, "workspace", "create", "feature-1")
 
 	workspaceDir := filepath.Join(coHome, "workspaces", "test-proj", "feature-1")
 
 	// Use 'remove' alias instead of 'delete'
-	stdout, stderr, err := runCo(t, projectDir, coHome, "workspace", "remove", "feature-1")
+	stdout, stderr, err := runCoInProcess(t, projectDir, coHome, "workspace", "remove", "feature-1")
 	if err != nil {
 		t.Fatalf("co workspace remove failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
 	}
@@ -505,10 +540,10 @@ func TestIntegration_WorkspaceRemoveAlias(t *testing.T) {
 
 func TestIntegration_RootCommand(t *testing.T) {
 	projectDir, coHome := setupTestEnv(t, "repo1")
-	_, _, _ = runCo(t, projectDir, coHome, "init", "test-proj")
+	_, _, _ = runCoInProcess(t, projectDir, coHome, "init", "test-proj")
 
 	t.Run("FromProjectDir", func(t *testing.T) {
-		stdout, stderr, err := runCo(t, projectDir, coHome, "root")
+		stdout, stderr, err := runCoInProcess(t, projectDir, coHome, "root")
 		if err != nil {
 			t.Fatalf("co root failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
 		}
@@ -519,10 +554,10 @@ func TestIntegration_RootCommand(t *testing.T) {
 	})
 
 	t.Run("FromWorkspaceDir", func(t *testing.T) {
-		_, _, _ = runCo(t, projectDir, coHome, "workspace", "create", "feature-1")
+		_, _, _ = runCoInProcess(t, projectDir, coHome, "workspace", "create", "feature-1")
 		workspaceDir := filepath.Join(coHome, "workspaces", "test-proj", "feature-1")
 
-		stdout, stderr, err := runCo(t, workspaceDir, coHome, "root")
+		stdout, stderr, err := runCoInProcess(t, workspaceDir, coHome, "root")
 		if err != nil {
 			t.Fatalf("co root failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
 		}
@@ -537,7 +572,7 @@ func TestIntegration_Completion(t *testing.T) {
 	projectDir, coHome := setupTestEnv(t, "repo1")
 
 	// Test that completion command works
-	stdout, stderr, err := runCo(t, projectDir, coHome, "completion", "bash")
+	stdout, stderr, err := runCoInProcess(t, projectDir, coHome, "completion", "bash")
 	if err != nil {
 		t.Fatalf("co completion bash failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
 	}
@@ -557,21 +592,12 @@ func TestIntegration_InstallCommand(t *testing.T) {
 	t.Run("BashInstall", func(t *testing.T) {
 		home := filepath.Join(fakeHome, "bash-test")
 		os.MkdirAll(home, 0755)
+		t.Setenv("HOME", home)
+		t.Setenv("SHELL", "/bin/bash")
 
-		// Run install with fake HOME and SHELL
-		cmd := exec.Command(coBinary, "install")
-		cmd.Dir = projectDir
-		cmd.Env = append(os.Environ(),
-			"CO_HOME="+coHome,
-			"HOME="+home,
-			"SHELL=/bin/bash",
-		)
-		var stdout, stderr bytes.Buffer
-		cmd.Stdout = &stdout
-		cmd.Stderr = &stderr
-
-		if err := cmd.Run(); err != nil {
-			t.Fatalf("co install failed: %v\nstdout: %s\nstderr: %s", err, stdout.String(), stderr.String())
+		stdout, stderr, err := runCoInProcess(t, projectDir, coHome, "install")
+		if err != nil {
+			t.Fatalf("co install failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
 		}
 
 		// Verify init file created
@@ -594,19 +620,13 @@ func TestIntegration_InstallCommand(t *testing.T) {
 	t.Run("Idempotent", func(t *testing.T) {
 		home := filepath.Join(fakeHome, "idem-test")
 		os.MkdirAll(home, 0755)
-
-		env := append(os.Environ(),
-			"CO_HOME="+coHome,
-			"HOME="+home,
-			"SHELL=/bin/bash",
-		)
+		t.Setenv("HOME", home)
+		t.Setenv("SHELL", "/bin/bash")
 
 		// Run install twice
 		for i := 0; i < 2; i++ {
-			cmd := exec.Command(coBinary, "install")
-			cmd.Dir = projectDir
-			cmd.Env = env
-			if err := cmd.Run(); err != nil {
+			_, _, err := runCoInProcess(t, projectDir, coHome, "install")
+			if err != nil {
 				t.Fatalf("co install run %d failed: %v", i+1, err)
 			}
 		}
@@ -627,7 +647,7 @@ func TestIntegration_InstallCommand(t *testing.T) {
 
 func TestIntegration_PostCreateHooks(t *testing.T) {
 	projectDir, coHome := setupTestEnv(t, "repo1")
-	_, _, _ = runCo(t, projectDir, coHome, "init", "test-proj")
+	_, _, _ = runCoInProcess(t, projectDir, coHome, "init", "test-proj")
 
 	// Manually edit project.yaml to add hooks
 	projFile := filepath.Join(coHome, "projects", "test-proj", "project.yaml")
@@ -640,7 +660,7 @@ func TestIntegration_PostCreateHooks(t *testing.T) {
 		t.Fatalf("write project file: %v", err)
 	}
 
-	stdout, stderr, err := runCo(t, projectDir, coHome, "workspace", "create", "feature-1")
+	stdout, stderr, err := runCoInProcess(t, projectDir, coHome, "workspace", "create", "feature-1")
 	if err != nil {
 		t.Fatalf("co workspace create failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
 	}
@@ -652,7 +672,7 @@ func TestIntegration_PostCreateHooks(t *testing.T) {
 
 func TestIntegration_PostCreateHooks_Failure(t *testing.T) {
 	projectDir, coHome := setupTestEnv(t, "repo1")
-	_, _, _ = runCo(t, projectDir, coHome, "init", "test-proj")
+	_, _, _ = runCoInProcess(t, projectDir, coHome, "init", "test-proj")
 
 	// Add a failing hook
 	projFile := filepath.Join(coHome, "projects", "test-proj", "project.yaml")
@@ -666,7 +686,7 @@ func TestIntegration_PostCreateHooks_Failure(t *testing.T) {
 	}
 
 	// Workspace creation should still succeed
-	stdout, stderr, err := runCo(t, projectDir, coHome, "workspace", "create", "feature-1")
+	stdout, stderr, err := runCoInProcess(t, projectDir, coHome, "workspace", "create", "feature-1")
 	if err != nil {
 		t.Fatalf("workspace create should succeed even with failing hook: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
 	}
@@ -677,9 +697,208 @@ func TestIntegration_PostCreateHooks_Failure(t *testing.T) {
 	}
 }
 
-func min(a, b int) int {
-	if a < b {
-		return a
+func TestIntegration_Copy(t *testing.T) {
+	projectDir, coHome := setupTestEnv(t, "repo1")
+	_, _, _ = runCoInProcess(t, projectDir, coHome, "init", "test-proj")
+
+	// Add copy_path to project config
+	projFile := filepath.Join(coHome, "projects", "test-proj", "project.yaml")
+	content, err := os.ReadFile(projFile)
+	if err != nil {
+		t.Fatalf("read project file: %v", err)
 	}
-	return b
+	content = append(content, []byte("\ncopy_path: shared/config.txt\n")...)
+	if err := os.WriteFile(projFile, content, 0644); err != nil {
+		t.Fatalf("write project file: %v", err)
+	}
+
+	// Create the source file in repo1
+	srcFile := filepath.Join(projectDir, "repo1", "shared", "config.txt")
+	if err := os.MkdirAll(filepath.Dir(srcFile), 0755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := os.WriteFile(srcFile, []byte("test-config"), 0644); err != nil {
+		t.Fatalf("write source file: %v", err)
+	}
+
+	// Create workspace
+	_, _, _ = runCoInProcess(t, projectDir, coHome, "workspace", "create", "feature-1")
+
+	// Run copy
+	stdout, stderr, err := runCoInProcess(t, projectDir, coHome, "copy", "feature-1")
+	if err != nil {
+		t.Fatalf("co copy failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
+	}
+	if !strings.Contains(stdout, "Copied to 1 repositories") {
+		t.Errorf("expected 'Copied to 1 repositories', got: %s", stdout)
+	}
+
+	// Verify destination file exists
+	workspaceDir := filepath.Join(coHome, "workspaces", "test-proj", "feature-1")
+	dstFile := filepath.Join(workspaceDir, "repo1", "shared", "config.txt")
+	if _, err := os.Stat(dstFile); os.IsNotExist(err) {
+		t.Errorf("expected destination file at %s", dstFile)
+	}
+}
+
+func TestIntegration_CopyNoCopyPath(t *testing.T) {
+	projectDir, coHome := setupTestEnv(t, "repo1")
+	_, _, _ = runCoInProcess(t, projectDir, coHome, "init", "test-proj")
+	_, _, _ = runCoInProcess(t, projectDir, coHome, "workspace", "create", "feature-1")
+
+	_, stderr, err := runCoInProcess(t, projectDir, coHome, "copy", "feature-1")
+	if err == nil {
+		t.Fatal("expected error for missing copy_path")
+	}
+	if !strings.Contains(stderr, "no copy_path configured") {
+		t.Errorf("expected 'no copy_path configured' in stderr, got: %s", stderr)
+	}
+}
+
+func TestIntegration_CopyFromWorkspaceDir(t *testing.T) {
+	projectDir, coHome := setupTestEnv(t, "repo1")
+	_, _, _ = runCoInProcess(t, projectDir, coHome, "init", "test-proj")
+
+	// Add copy_path
+	projFile := filepath.Join(coHome, "projects", "test-proj", "project.yaml")
+	content, err := os.ReadFile(projFile)
+	if err != nil {
+		t.Fatalf("read project file: %v", err)
+	}
+	content = append(content, []byte("\ncopy_path: shared/config.txt\n")...)
+	if err := os.WriteFile(projFile, content, 0644); err != nil {
+		t.Fatalf("write project file: %v", err)
+	}
+
+	// Create source file and workspace
+	srcFile := filepath.Join(projectDir, "repo1", "shared", "config.txt")
+	if err := os.MkdirAll(filepath.Dir(srcFile), 0755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := os.WriteFile(srcFile, []byte("test-config"), 0644); err != nil {
+		t.Fatalf("write source file: %v", err)
+	}
+	_, _, _ = runCoInProcess(t, projectDir, coHome, "workspace", "create", "feature-1")
+
+	workspaceDir := filepath.Join(coHome, "workspaces", "test-proj", "feature-1")
+
+	// Run copy from workspace directory (auto-detect workspace name)
+	stdout, stderr, err := runCoInProcess(t, workspaceDir, coHome, "copy")
+	if err != nil {
+		t.Fatalf("co copy failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
+	}
+	if !strings.Contains(stdout, "Copied to 1 repositories") {
+		t.Errorf("expected 'Copied to 1 repositories', got: %s", stdout)
+	}
+}
+
+func TestIntegration_StatusWithDescription(t *testing.T) {
+	projectDir, coHome := setupTestEnv(t, "repo1")
+	_, _, _ = runCoInProcess(t, projectDir, coHome, "init", "test-proj")
+
+	// Add description and copy_path to project config
+	projFile := filepath.Join(coHome, "projects", "test-proj", "project.yaml")
+	content, err := os.ReadFile(projFile)
+	if err != nil {
+		t.Fatalf("read project file: %v", err)
+	}
+	content = append(content, []byte("\ndescription: My test project\ncopy_path: shared/config.txt\n")...)
+	if err := os.WriteFile(projFile, content, 0644); err != nil {
+		t.Fatalf("write project file: %v", err)
+	}
+
+	stdout, stderr, err := runCoInProcess(t, projectDir, coHome, "status")
+	if err != nil {
+		t.Fatalf("co status failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
+	}
+	if !strings.Contains(stdout, "Description: My test project") {
+		t.Errorf("expected description in output, got: %s", stdout)
+	}
+	if !strings.Contains(stdout, "Copy path: shared/config.txt") {
+		t.Errorf("expected copy path in output, got: %s", stdout)
+	}
+}
+
+func TestIntegration_StatusNoWorkspaces(t *testing.T) {
+	projectDir, coHome := setupTestEnv(t, "repo1")
+	_, _, _ = runCoInProcess(t, projectDir, coHome, "init", "test-proj")
+
+	stdout, stderr, err := runCoInProcess(t, projectDir, coHome, "status")
+	if err != nil {
+		t.Fatalf("co status failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
+	}
+	if !strings.Contains(stdout, "(none)") {
+		t.Errorf("expected '(none)' for empty workspaces, got: %s", stdout)
+	}
+}
+
+func TestIntegration_WorkspaceListEmpty(t *testing.T) {
+	projectDir, coHome := setupTestEnv(t, "repo1")
+	_, _, _ = runCoInProcess(t, projectDir, coHome, "init", "test-proj")
+
+	stdout, stderr, err := runCoInProcess(t, projectDir, coHome, "workspace", "list")
+	if err != nil {
+		t.Fatalf("co workspace list failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
+	}
+	if !strings.Contains(stdout, "No workspaces in project") {
+		t.Errorf("expected 'No workspaces in project', got: %s", stdout)
+	}
+}
+
+// TestIntegration_BinarySmoke builds and runs the compiled binary to verify
+// end-to-end execution. All other tests run in-process for real coverage.
+func TestIntegration_BinarySmoke(t *testing.T) {
+	// Build binary
+	binDir := t.TempDir()
+	binary := filepath.Join(binDir, "co")
+	buildCmd := exec.Command("go", "build", "-o", binary, "../../cmd/co")
+	if output, err := buildCmd.CombinedOutput(); err != nil {
+		t.Fatalf("Failed to build co: %v\nOutput: %s", err, output)
+	}
+
+	projectDir, coHome := setupTestEnv(t, "repo1", "repo2")
+
+	runBinary := func(dir string, args ...string) (string, string, error) {
+		cmd := exec.Command(binary, args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "CO_HOME="+coHome)
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout = &stdout
+		cmd.Stderr = &stderr
+		err := cmd.Run()
+		return stdout.String(), stderr.String(), err
+	}
+
+	// Init
+	stdout, stderr, err := runBinary(projectDir, "init", "test-proj")
+	if err != nil {
+		t.Fatalf("init failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
+	}
+	if !strings.Contains(stdout, "2 repositories") {
+		t.Errorf("expected 2 repositories in output, got: %s", stdout)
+	}
+
+	// Create workspace
+	stdout, stderr, err = runBinary(projectDir, "workspace", "create", "feature-1")
+	if err != nil {
+		t.Fatalf("create failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
+	}
+
+	// List
+	stdout, _, err = runBinary(projectDir, "workspace", "list")
+	if err != nil {
+		t.Fatalf("list failed: %v", err)
+	}
+	if !strings.Contains(stdout, "feature-1") {
+		t.Errorf("expected feature-1 in list, got: %s", stdout)
+	}
+
+	// Delete
+	stdout, _, err = runBinary(projectDir, "workspace", "delete", "feature-1")
+	if err != nil {
+		t.Fatalf("delete failed: %v", err)
+	}
+	if !strings.Contains(stdout, "Deleted") {
+		t.Errorf("expected deletion confirmation, got: %s", stdout)
+	}
 }

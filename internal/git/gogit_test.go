@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -378,4 +379,107 @@ func TestGoGitRepository_WorktreeOperations(t *testing.T) {
 			t.Error("worktree directory should be removed")
 		}
 	})
+}
+
+func TestGoGitRepository_DefaultBranch_RemoteSymbolicRef(t *testing.T) {
+	repoPath := setupTestRepo(t)
+
+	// Set up a fake remote symbolic ref locally
+	runGitCmd(t, repoPath, "update-ref", "refs/remotes/origin/main", "HEAD")
+	runGitCmd(t, repoPath, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+
+	opener := NewGoGitOpener()
+	ctx := context.Background()
+
+	repo, err := opener.Open(ctx, repoPath)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+
+	branch, err := repo.DefaultBranch(ctx)
+	if err != nil {
+		t.Fatalf("default branch: %v", err)
+	}
+
+	if branch != "main" {
+		t.Errorf("expected 'main' from remote symbolic-ref, got %q", branch)
+	}
+}
+
+func TestGoGitRepository_CreateBranch_WithForce(t *testing.T) {
+	repoPath := setupTestRepo(t)
+	opener := NewGoGitOpener()
+	ctx := context.Background()
+
+	repo, err := opener.Open(ctx, repoPath)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+
+	// Create a branch at current HEAD
+	err = repo.CreateBranch(ctx, "feature", CreateBranchOptions{})
+	if err != nil {
+		t.Fatalf("create branch: %v", err)
+	}
+
+	// Advance HEAD with a new commit
+	if err := os.WriteFile(filepath.Join(repoPath, "new.txt"), []byte("new"), 0644); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
+	runGitCmd(t, repoPath, "add", ".")
+	runGitCmd(t, repoPath, "commit", "-m", "second commit")
+
+	// Force-update the branch to new HEAD
+	err = repo.CreateBranch(ctx, "feature", CreateBranchOptions{Force: true})
+	if err != nil {
+		t.Fatalf("force create branch: %v", err)
+	}
+
+	// Verify branch now points to HEAD
+	featureHash := strings.TrimSpace(runGitCmd(t, repoPath, "rev-parse", "feature"))
+	headHash := strings.TrimSpace(runGitCmd(t, repoPath, "rev-parse", "HEAD"))
+	if featureHash != headHash {
+		t.Errorf("expected feature to point to HEAD (%s), got %s", headHash, featureHash)
+	}
+}
+
+func TestGoGitRepository_CreateBranch_WithBaseBranch(t *testing.T) {
+	repoPath := setupTestRepo(t)
+	opener := NewGoGitOpener()
+	ctx := context.Background()
+
+	repo, err := opener.Open(ctx, repoPath)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+
+	// Create base-branch at current HEAD
+	err = repo.CreateBranch(ctx, "base-branch", CreateBranchOptions{})
+	if err != nil {
+		t.Fatalf("create base-branch: %v", err)
+	}
+
+	// Advance HEAD
+	if err := os.WriteFile(filepath.Join(repoPath, "new.txt"), []byte("new"), 0644); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
+	runGitCmd(t, repoPath, "add", ".")
+	runGitCmd(t, repoPath, "commit", "-m", "second commit")
+
+	// Create derived branch from base-branch (not HEAD)
+	err = repo.CreateBranch(ctx, "derived", CreateBranchOptions{BaseBranch: "base-branch"})
+	if err != nil {
+		t.Fatalf("create derived branch: %v", err)
+	}
+
+	// Verify derived points to base-branch, not HEAD
+	derivedHash := strings.TrimSpace(runGitCmd(t, repoPath, "rev-parse", "derived"))
+	baseHash := strings.TrimSpace(runGitCmd(t, repoPath, "rev-parse", "base-branch"))
+	headHash := strings.TrimSpace(runGitCmd(t, repoPath, "rev-parse", "HEAD"))
+	if derivedHash != baseHash {
+		t.Errorf("expected derived to point to base-branch (%s), got %s", baseHash, derivedHash)
+	}
+	if derivedHash == headHash {
+		t.Error("derived should NOT point to HEAD")
+	}
 }
