@@ -503,6 +503,36 @@ func TestIntegration_WorkspaceRemoveAlias(t *testing.T) {
 	}
 }
 
+func TestIntegration_RootCommand(t *testing.T) {
+	projectDir, coHome := setupTestEnv(t, "repo1")
+	_, _, _ = runCo(t, projectDir, coHome, "init", "test-proj")
+
+	t.Run("FromProjectDir", func(t *testing.T) {
+		stdout, stderr, err := runCo(t, projectDir, coHome, "root")
+		if err != nil {
+			t.Fatalf("co root failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
+		}
+		expected := "__CO_CD__:" + projectDir
+		if strings.TrimSpace(stdout) != expected {
+			t.Errorf("expected %q, got %q", expected, strings.TrimSpace(stdout))
+		}
+	})
+
+	t.Run("FromWorkspaceDir", func(t *testing.T) {
+		_, _, _ = runCo(t, projectDir, coHome, "workspace", "create", "feature-1")
+		workspaceDir := filepath.Join(coHome, "workspaces", "test-proj", "feature-1")
+
+		stdout, stderr, err := runCo(t, workspaceDir, coHome, "root")
+		if err != nil {
+			t.Fatalf("co root failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
+		}
+		expected := "__CO_CD__:" + projectDir
+		if strings.TrimSpace(stdout) != expected {
+			t.Errorf("expected %q, got %q", expected, strings.TrimSpace(stdout))
+		}
+	})
+}
+
 func TestIntegration_Completion(t *testing.T) {
 	projectDir, coHome := setupTestEnv(t, "repo1")
 
