@@ -50,6 +50,7 @@ var workspaceListCmd = &cobra.Command{
 
 var (
 	fromWorkspace string
+	baseBranch    string
 	forceDelete   bool
 )
 
@@ -60,6 +61,7 @@ func init() {
 	workspaceCmd.AddCommand(workspaceListCmd)
 
 	workspaceCreateCmd.Flags().StringVar(&fromWorkspace, "from", "", "Branch from an existing workspace")
+	workspaceCreateCmd.Flags().StringVar(&baseBranch, "base", "", "Base branch for the new workspace")
 	workspaceDeleteCmd.Flags().BoolVar(&forceDelete, "force", false, "Force delete even with uncommitted changes")
 
 	// Register completion for --from flag
@@ -86,6 +88,7 @@ func runWorkspaceCreate(cmd *cobra.Command, args []string) error {
 	// Create workspace using coordinator
 	result, err := coord.CreateWorkspace(ctx, proj, workspaceName, coordinator.CreateWorkspaceOptions{
 		FromWorkspace: fromWorkspace,
+		BaseBranch:    baseBranch,
 	})
 	if err != nil {
 		return err

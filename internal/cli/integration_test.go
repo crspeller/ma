@@ -275,6 +275,34 @@ func TestIntegration_WorkspaceFromParent(t *testing.T) {
 	}
 }
 
+func TestIntegration_WorkspaceCreateWithBase(t *testing.T) {
+	projectDir, coHome := setupTestEnv(t, "repo1")
+
+	// Create a develop branch in repo1
+	repo1Path := filepath.Join(projectDir, "repo1")
+	runGit(t, repo1Path, "branch", "develop")
+
+	// Initialize project
+	_, _, err := runCo(t, projectDir, coHome, "init", "test-proj")
+	if err != nil {
+		t.Fatalf("co init failed: %v", err)
+	}
+
+	// Create workspace with --base develop
+	stdout, stderr, err := runCo(t, projectDir, coHome, "workspace", "create", "feat", "--base", "develop")
+	if err != nil {
+		t.Fatalf("co workspace create --base failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
+	}
+
+	// Verify workspace was created
+	if !strings.Contains(stdout, "feat") {
+		t.Errorf("expected output to mention feat, got: %s", stdout)
+	}
+	if !strings.Contains(stdout, "created") || !strings.Contains(stdout, "Created") {
+		t.Errorf("expected output to indicate creation, got: %s", stdout)
+	}
+}
+
 func TestIntegration_PartialFailure(t *testing.T) {
 	projectDir, coHome := setupTestEnv(t, "repo1", "repo2")
 

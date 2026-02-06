@@ -962,6 +962,94 @@ func TestDeleteWorkspace_DirtyRepoWithForce(t *testing.T) {
 	}
 }
 
+func TestCreateWorkspace_WithBaseBranch(t *testing.T) {
+	ctx := context.Background()
+	store := newMockStore()
+	opener := newMockOpener()
+
+	repo1 := newMockRepository("/root/repo1", "main", "abc123")
+	repo2 := newMockRepository("/root/repo2", "main", "def456")
+	opener.addRepo(repo1)
+	opener.addRepo(repo2)
+
+	proj := &co.Project{
+		Name:     "test-proj",
+		RootPath: "/root",
+		Repositories: []co.Repository{
+			{Name: "repo1", Path: "/root/repo1", DefaultBranch: "main"},
+			{Name: "repo2", Path: "/root/repo2", DefaultBranch: "main"},
+		},
+	}
+	store.projects["test-proj"] = proj
+
+	coord := New(store, opener)
+
+	result, err := coord.CreateWorkspace(ctx, proj, "feature-1", CreateWorkspaceOptions{
+		BaseBranch: "develop",
+	})
+	if err != nil {
+		t.Fatalf("CreateWorkspace failed: %v", err)
+	}
+
+	if result.Workspace.BaseBranch != "develop" {
+		t.Errorf("expected base branch 'develop', got %q", result.Workspace.BaseBranch)
+	}
+
+	// Verify worktree options used the base branch
+	workspacePath := store.WorkspacesPath(proj.Name)
+	repo1Path := filepath.Join(workspacePath, "feature-1", "repo1")
+	repo2Path := filepath.Join(workspacePath, "feature-1", "repo2")
+
+	repo1Opts, ok := repo1.createWorktreeOpts[repo1Path]
+	if !ok {
+		t.Fatalf("expected worktree options for repo1 path %s", repo1Path)
+	}
+	if repo1Opts.BaseBranch != "develop" {
+		t.Errorf("expected repo1 base branch 'develop', got %q", repo1Opts.BaseBranch)
+	}
+
+	repo2Opts, ok := repo2.createWorktreeOpts[repo2Path]
+	if !ok {
+		t.Fatalf("expected worktree options for repo2 path %s", repo2Path)
+	}
+	if repo2Opts.BaseBranch != "develop" {
+		t.Errorf("expected repo2 base branch 'develop', got %q", repo2Opts.BaseBranch)
+	}
+}
+
+func TestCreateWorkspace_BaseBranchAndFromConflict(t *testing.T) {
+	ctx := context.Background()
+	store := newMockStore()
+	opener := newMockOpener()
+
+	proj := &co.Project{
+		Name:     "test-proj",
+		RootPath: "/root",
+		Workspaces: []co.Workspace{
+			{
+				Name: "parent",
+				RepoStates: map[string]co.RepoState{
+					"repo1": {BranchName: "co/parent", Status: co.RepoStatusCreated},
+				},
+			},
+		},
+	}
+	store.projects["test-proj"] = proj
+
+	coord := New(store, opener)
+
+	_, err := coord.CreateWorkspace(ctx, proj, "child", CreateWorkspaceOptions{
+		FromWorkspace: "parent",
+		BaseBranch:    "develop",
+	})
+	if err == nil {
+		t.Fatal("expected error when using both --from and --base")
+	}
+	if err.Error() != "cannot use both --from and --base" {
+		t.Errorf("expected 'cannot use both --from and --base', got %q", err.Error())
+	}
+}
+
 func TestGetCurrentWorkspace(t *testing.T) {
 	ctx := context.Background()
 	store := newMockStore()

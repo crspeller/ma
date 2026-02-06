@@ -13,6 +13,7 @@ import (
 // CreateWorkspaceOptions contains options for creating a workspace.
 type CreateWorkspaceOptions struct {
 	FromWorkspace string // parent workspace name (empty = from default branch)
+	BaseBranch    string // base branch for the new workspace (empty = default branch)
 }
 
 // CreateWorkspaceResult contains the result of workspace creation.
@@ -28,6 +29,11 @@ func (c *Coordinator) CreateWorkspace(ctx context.Context, proj *co.Project, nam
 		if w.Name == name {
 			return nil, co.ErrWorkspaceExists
 		}
+	}
+
+	// Validate options
+	if opts.FromWorkspace != "" && opts.BaseBranch != "" {
+		return nil, fmt.Errorf("cannot use both --from and --base")
 	}
 
 	// Determine base branch and parent workspace
@@ -63,6 +69,9 @@ func (c *Coordinator) CreateWorkspace(ctx context.Context, proj *co.Project, nam
 	branchName := "co/" + name
 	if parentWorkspace != "" {
 		branchName = "co/" + parentWorkspace + "--" + name
+	}
+	if opts.BaseBranch != "" {
+		baseBranch = opts.BaseBranch
 	}
 	if baseBranch == "" {
 		for _, repo := range proj.Repositories {
@@ -102,6 +111,8 @@ func (c *Coordinator) CreateWorkspace(ctx context.Context, proj *co.Project, nam
 		wtBaseBranch := ""
 		if parentWorkspace != "" {
 			wtBaseBranch = parentBaseBranches[repo.Name]
+		} else if opts.BaseBranch != "" {
+			wtBaseBranch = opts.BaseBranch
 		}
 		if wtBaseBranch == "" {
 			wtBaseBranch = repo.DefaultBranch
