@@ -548,6 +548,83 @@ func TestIntegration_Completion(t *testing.T) {
 	}
 }
 
+func TestIntegration_InstallCommand(t *testing.T) {
+	projectDir, coHome := setupTestEnv(t, "repo1")
+
+	// Create a fake home directory
+	fakeHome := t.TempDir()
+
+	t.Run("BashInstall", func(t *testing.T) {
+		home := filepath.Join(fakeHome, "bash-test")
+		os.MkdirAll(home, 0755)
+
+		// Run install with fake HOME and SHELL
+		cmd := exec.Command(coBinary, "install")
+		cmd.Dir = projectDir
+		cmd.Env = append(os.Environ(),
+			"CO_HOME="+coHome,
+			"HOME="+home,
+			"SHELL=/bin/bash",
+		)
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout = &stdout
+		cmd.Stderr = &stderr
+
+		if err := cmd.Run(); err != nil {
+			t.Fatalf("co install failed: %v\nstdout: %s\nstderr: %s", err, stdout.String(), stderr.String())
+		}
+
+		// Verify init file created
+		initFile := filepath.Join(home, ".co", "co.bash")
+		if _, err := os.Stat(initFile); os.IsNotExist(err) {
+			t.Errorf("expected init file at %s", initFile)
+		}
+
+		// Verify rc file updated
+		rcFile := filepath.Join(home, ".bashrc")
+		rcContent, err := os.ReadFile(rcFile)
+		if err != nil {
+			t.Fatalf("read rc file: %v", err)
+		}
+		if !strings.Contains(string(rcContent), "source "+initFile) {
+			t.Errorf("expected source line in .bashrc, got: %s", string(rcContent))
+		}
+	})
+
+	t.Run("Idempotent", func(t *testing.T) {
+		home := filepath.Join(fakeHome, "idem-test")
+		os.MkdirAll(home, 0755)
+
+		env := append(os.Environ(),
+			"CO_HOME="+coHome,
+			"HOME="+home,
+			"SHELL=/bin/bash",
+		)
+
+		// Run install twice
+		for i := 0; i < 2; i++ {
+			cmd := exec.Command(coBinary, "install")
+			cmd.Dir = projectDir
+			cmd.Env = env
+			if err := cmd.Run(); err != nil {
+				t.Fatalf("co install run %d failed: %v", i+1, err)
+			}
+		}
+
+		// Verify source line appears only once
+		rcFile := filepath.Join(home, ".bashrc")
+		rcContent, err := os.ReadFile(rcFile)
+		if err != nil {
+			t.Fatalf("read rc file: %v", err)
+		}
+		initFile := filepath.Join(home, ".co", "co.bash")
+		count := strings.Count(string(rcContent), "source "+initFile)
+		if count != 1 {
+			t.Errorf("expected source line to appear once, appeared %d times", count)
+		}
+	})
+}
+
 func min(a, b int) int {
 	if a < b {
 		return a
