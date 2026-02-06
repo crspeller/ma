@@ -4,11 +4,19 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"time"
 
 	co "github.com/christopher/co"
 )
+
+// HookResult contains the result of running a post-create hook.
+type HookResult struct {
+	Command string
+	Output  string
+	Error   error
+}
 
 // CreateWorkspaceOptions contains options for creating a workspace.
 type CreateWorkspaceOptions struct {
@@ -20,6 +28,7 @@ type CreateWorkspaceOptions struct {
 type CreateWorkspaceResult struct {
 	Workspace   *co.Workspace
 	FailedRepos []string
+	HookResults []HookResult
 }
 
 // CreateWorkspace creates a new workspace by creating worktrees in all project repositories.
@@ -155,9 +164,23 @@ func (c *Coordinator) CreateWorkspace(ctx context.Context, proj *co.Project, nam
 		return nil, fmt.Errorf("save project: %w", err)
 	}
 
+	// Run post-create hooks
+	var hookResults []HookResult
+	for _, hookCmd := range proj.PostCreateHooks {
+		cmd := exec.CommandContext(ctx, "sh", "-c", hookCmd)
+		cmd.Dir = workspace.Path
+		output, err := cmd.CombinedOutput()
+		hookResults = append(hookResults, HookResult{
+			Command: hookCmd,
+			Output:  string(output),
+			Error:   err,
+		})
+	}
+
 	return &CreateWorkspaceResult{
 		Workspace:   &proj.Workspaces[len(proj.Workspaces)-1],
 		FailedRepos: failedRepos,
+		HookResults: hookResults,
 	}, nil
 }
 

@@ -625,6 +625,58 @@ func TestIntegration_InstallCommand(t *testing.T) {
 	})
 }
 
+func TestIntegration_PostCreateHooks(t *testing.T) {
+	projectDir, coHome := setupTestEnv(t, "repo1")
+	_, _, _ = runCo(t, projectDir, coHome, "init", "test-proj")
+
+	// Manually edit project.yaml to add hooks
+	projFile := filepath.Join(coHome, "projects", "test-proj", "project.yaml")
+	content, err := os.ReadFile(projFile)
+	if err != nil {
+		t.Fatalf("read project file: %v", err)
+	}
+	content = append(content, []byte("\npost_create_hooks:\n  - echo hookran\n")...)
+	if err := os.WriteFile(projFile, content, 0644); err != nil {
+		t.Fatalf("write project file: %v", err)
+	}
+
+	stdout, stderr, err := runCo(t, projectDir, coHome, "workspace", "create", "feature-1")
+	if err != nil {
+		t.Fatalf("co workspace create failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
+	}
+
+	if !strings.Contains(stdout, "hookran") {
+		t.Errorf("expected hook output 'hookran' in stdout, got: %s", stdout)
+	}
+}
+
+func TestIntegration_PostCreateHooks_Failure(t *testing.T) {
+	projectDir, coHome := setupTestEnv(t, "repo1")
+	_, _, _ = runCo(t, projectDir, coHome, "init", "test-proj")
+
+	// Add a failing hook
+	projFile := filepath.Join(coHome, "projects", "test-proj", "project.yaml")
+	content, err := os.ReadFile(projFile)
+	if err != nil {
+		t.Fatalf("read project file: %v", err)
+	}
+	content = append(content, []byte("\npost_create_hooks:\n  - exit 1\n")...)
+	if err := os.WriteFile(projFile, content, 0644); err != nil {
+		t.Fatalf("write project file: %v", err)
+	}
+
+	// Workspace creation should still succeed
+	stdout, stderr, err := runCo(t, projectDir, coHome, "workspace", "create", "feature-1")
+	if err != nil {
+		t.Fatalf("workspace create should succeed even with failing hook: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
+	}
+
+	// Should show hook failure warning
+	if !strings.Contains(stderr, "Hook failed") {
+		t.Errorf("expected hook failure warning in stderr, got: %s", stderr)
+	}
+}
+
 func min(a, b int) int {
 	if a < b {
 		return a

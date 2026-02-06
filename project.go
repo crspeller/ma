@@ -2,12 +2,13 @@ package co
 
 // Project defines a collection of repositories
 type Project struct {
-	Name         string       `yaml:"name"`
-	Description  string       `yaml:"description,omitempty"`
-	RootPath     string       `yaml:"root_path"`           // Where root repos live
-	Repositories []Repository `yaml:"repositories"`        // Auto-discovered repos
-	CopyPath     string       `yaml:"copy_path,omitempty"` // Path to copy to all workspaces
-	Workspaces   []Workspace  `yaml:"workspaces,omitempty"`
+	Name            string       `yaml:"name"`
+	Description     string       `yaml:"description,omitempty"`
+	RootPath        string       `yaml:"root_path"`                   // Where root repos live
+	Repositories    []Repository `yaml:"repositories"`                // Auto-discovered repos
+	CopyPath        string       `yaml:"copy_path,omitempty"`         // Path to copy to all workspaces
+	PostCreateHooks []string     `yaml:"post_create_hooks,omitempty"` // Commands to run after workspace creation
+	Workspaces      []Workspace  `yaml:"workspaces,omitempty"`
 }
 
 // Repository - a single git repo in the project

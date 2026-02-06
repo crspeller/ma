@@ -107,6 +107,14 @@ func runWorkspaceCreate(cmd *cobra.Command, args []string) error {
 		fmt.Printf("Warning: failed to create worktrees for: %v\n", result.FailedRepos)
 	}
 
+	for _, hr := range result.HookResults {
+		if hr.Error != nil {
+			fmt.Fprintf(os.Stderr, "Hook failed: %s: %v\n", hr.Command, hr.Error)
+		} else if hr.Output != "" {
+			fmt.Print(hr.Output)
+		}
+	}
+
 	printAutoCD(result.Workspace.Path)
 	return nil
 }
