@@ -21,8 +21,9 @@ type mockRepository struct {
 	dirty         bool
 	isDirtyErr    error
 
-	worktrees map[string]struct{}
-	branches  map[string]struct{}
+	worktrees      map[string]struct{}
+	branches       map[string]struct{}
+	remoteBranches map[string]struct{}
 
 	createWorktreeOpts map[string]WorktreeOptions
 
@@ -38,6 +39,7 @@ func newMockRepository(path, defaultBranch, head string) *mockRepository {
 		head:               head,
 		worktrees:          make(map[string]struct{}),
 		branches:           map[string]struct{}{defaultBranch: {}},
+		remoteBranches:     make(map[string]struct{}),
 		createWorktreeOpts: make(map[string]WorktreeOptions),
 	}
 }
@@ -87,6 +89,13 @@ func (m *mockRepository) BranchExists(ctx context.Context, name string) (bool, e
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	_, exists := m.branches[name]
+	return exists, nil
+}
+
+func (m *mockRepository) RemoteBranchExists(ctx context.Context, name string) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	_, exists := m.remoteBranches[name]
 	return exists, nil
 }
 
@@ -1093,4 +1102,131 @@ func TestGetCurrentWorkspace(t *testing.T) {
 			t.Errorf("expected empty workspace name, got %q", name)
 		}
 	})
+}
+
+func TestCreateWorkspace_ExistingLocalBranch(t *testing.T) {
+	ctx := context.Background()
+	store := newMockStore()
+	opener := newMockOpener()
+
+	repo1 := newMockRepository("/root/repo1", "main", "abc123")
+	// Pre-populate local branch co/feature-1
+	repo1.branches["co/feature-1"] = struct{}{}
+	opener.addRepo(repo1)
+
+	proj := &co.Project{
+		Name:     "test-proj",
+		RootPath: "/root",
+		Repositories: []co.Repository{
+			{Name: "repo1", Path: "/root/repo1", DefaultBranch: "main"},
+		},
+	}
+	store.projects["test-proj"] = proj
+
+	coord := New(store, opener)
+
+	_, err := coord.CreateWorkspace(ctx, proj, "feature-1", CreateWorkspaceOptions{})
+	if err != nil {
+		t.Fatalf("CreateWorkspace failed: %v", err)
+	}
+
+	workspacePath := store.WorkspacesPath(proj.Name)
+	repo1Path := filepath.Join(workspacePath, "feature-1", "repo1")
+
+	opts, ok := repo1.createWorktreeOpts[repo1Path]
+	if !ok {
+		t.Fatalf("expected worktree options for repo1 path %s", repo1Path)
+	}
+	if opts.CreateBranch {
+		t.Error("expected CreateBranch to be false when local branch exists")
+	}
+}
+
+func TestCreateWorkspace_ExistingRemoteBranch(t *testing.T) {
+	ctx := context.Background()
+	store := newMockStore()
+	opener := newMockOpener()
+
+	repo1 := newMockRepository("/root/repo1", "main", "abc123")
+	// Set remote branch co/feature-1
+	repo1.remoteBranches["co/feature-1"] = struct{}{}
+	opener.addRepo(repo1)
+
+	proj := &co.Project{
+		Name:     "test-proj",
+		RootPath: "/root",
+		Repositories: []co.Repository{
+			{Name: "repo1", Path: "/root/repo1", DefaultBranch: "main"},
+		},
+	}
+	store.projects["test-proj"] = proj
+
+	coord := New(store, opener)
+
+	_, err := coord.CreateWorkspace(ctx, proj, "feature-1", CreateWorkspaceOptions{})
+	if err != nil {
+		t.Fatalf("CreateWorkspace failed: %v", err)
+	}
+
+	workspacePath := store.WorkspacesPath(proj.Name)
+	repo1Path := filepath.Join(workspacePath, "feature-1", "repo1")
+
+	opts, ok := repo1.createWorktreeOpts[repo1Path]
+	if !ok {
+		t.Fatalf("expected worktree options for repo1 path %s", repo1Path)
+	}
+	if !opts.CreateBranch {
+		t.Error("expected CreateBranch to be true when creating from remote branch")
+	}
+	if opts.BaseBranch != "origin/co/feature-1" {
+		t.Errorf("expected base branch 'origin/co/feature-1', got %q", opts.BaseBranch)
+	}
+}
+
+func TestCreateWorkspace_FromSkipsBranchDetection(t *testing.T) {
+	ctx := context.Background()
+	store := newMockStore()
+	opener := newMockOpener()
+
+	repo1 := newMockRepository("/root/repo1", "main", "abc123")
+	// Pre-populate local branch that would match
+	repo1.branches["co/parent--child"] = struct{}{}
+	opener.addRepo(repo1)
+
+	proj := &co.Project{
+		Name:     "test-proj",
+		RootPath: "/root",
+		Repositories: []co.Repository{
+			{Name: "repo1", Path: "/root/repo1", DefaultBranch: "main"},
+		},
+		Workspaces: []co.Workspace{
+			{
+				Name: "parent",
+				RepoStates: map[string]co.RepoState{
+					"repo1": {BranchName: "co/parent", Status: co.RepoStatusCreated},
+				},
+			},
+		},
+	}
+	store.projects["test-proj"] = proj
+
+	coord := New(store, opener)
+
+	_, err := coord.CreateWorkspace(ctx, proj, "child", CreateWorkspaceOptions{
+		FromWorkspace: "parent",
+	})
+	if err != nil {
+		t.Fatalf("CreateWorkspace failed: %v", err)
+	}
+
+	workspacePath := store.WorkspacesPath(proj.Name)
+	repo1Path := filepath.Join(workspacePath, "child", "repo1")
+
+	opts, ok := repo1.createWorktreeOpts[repo1Path]
+	if !ok {
+		t.Fatalf("expected worktree options for repo1 path %s", repo1Path)
+	}
+	if !opts.CreateBranch {
+		t.Error("expected CreateBranch to remain true when using --from (branch detection should be skipped)")
+	}
 }

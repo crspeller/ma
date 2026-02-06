@@ -159,6 +159,17 @@ func (r *GoGitRepository) BranchExists(ctx context.Context, name string) (bool, 
 	return true, nil
 }
 
+func (r *GoGitRepository) RemoteBranchExists(ctx context.Context, name string) (bool, error) {
+	_, err := r.runGit(ctx, "rev-parse", "--verify", "refs/remotes/origin/"+name)
+	if err != nil {
+		if strings.Contains(err.Error(), "exit status") {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
+}
+
 func (r *GoGitRepository) DefaultBranch(ctx context.Context) (string, error) {
 	// Try to get the default branch from remote
 	output, err := r.runGit(ctx, "symbolic-ref", "refs/remotes/origin/HEAD")

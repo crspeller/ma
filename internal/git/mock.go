@@ -14,8 +14,9 @@ type MockRepository struct {
 	head          string
 	dirty         bool
 
-	worktrees map[string]Worktree // path -> worktree
-	branches  map[string]string   // branch name -> commit hash
+	worktrees      map[string]Worktree // path -> worktree
+	branches       map[string]string   // branch name -> commit hash
+	remoteBranches map[string]string   // remote branch name -> commit hash
 
 	// For error injection
 	CreateWorktreeErr error
@@ -27,11 +28,12 @@ type MockRepository struct {
 // NewMockRepository creates a new mock repository
 func NewMockRepository(path, defaultBranch, head string) *MockRepository {
 	return &MockRepository{
-		path:          path,
-		defaultBranch: defaultBranch,
-		head:          head,
-		worktrees:     make(map[string]Worktree),
-		branches:      map[string]string{defaultBranch: head},
+		path:           path,
+		defaultBranch:  defaultBranch,
+		head:           head,
+		worktrees:      make(map[string]Worktree),
+		branches:       map[string]string{defaultBranch: head},
+		remoteBranches: make(map[string]string),
 	}
 }
 
@@ -93,6 +95,19 @@ func (m *MockRepository) BranchExists(ctx context.Context, name string) (bool, e
 	defer m.mu.Unlock()
 	_, exists := m.branches[name]
 	return exists, nil
+}
+
+func (m *MockRepository) RemoteBranchExists(ctx context.Context, name string) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	_, exists := m.remoteBranches[name]
+	return exists, nil
+}
+
+func (m *MockRepository) AddRemoteBranch(name, hash string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.remoteBranches[name] = hash
 }
 
 func (m *MockRepository) DefaultBranch(ctx context.Context) (string, error) {

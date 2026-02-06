@@ -32,6 +32,7 @@ type Repository interface {
 	CreateBranch(ctx context.Context, name string, opts CreateBranchOptions) error
 	DeleteBranch(ctx context.Context, name string, force bool) error
 	BranchExists(ctx context.Context, name string) (bool, error)
+	RemoteBranchExists(ctx context.Context, name string) (bool, error)
 
 	// Info
 	DefaultBranch(ctx context.Context) (string, error)

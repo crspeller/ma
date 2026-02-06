@@ -118,8 +118,18 @@ func (c *Coordinator) CreateWorkspace(ctx context.Context, proj *co.Project, nam
 			wtBaseBranch = repo.DefaultBranch
 		}
 
+		// Branch detection: only when not using --from or --base
+		createBranch := true
+		if opts.FromWorkspace == "" && opts.BaseBranch == "" {
+			if exists, err := repoObj.BranchExists(ctx, branchName); err == nil && exists {
+				createBranch = false
+			} else if remoteExists, err := repoObj.RemoteBranchExists(ctx, branchName); err == nil && remoteExists {
+				wtBaseBranch = "origin/" + branchName
+			}
+		}
+
 		err = repoObj.CreateWorktree(ctx, worktreePath, branchName, WorktreeOptions{
-			CreateBranch: true,
+			CreateBranch: createBranch,
 			BaseBranch:   wtBaseBranch,
 		})
 		if err != nil {

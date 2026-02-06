@@ -37,6 +37,10 @@ func (a *gitRepoAdapter) BranchExists(ctx context.Context, name string) (bool, e
 	return a.repo.BranchExists(ctx, name)
 }
 
+func (a *gitRepoAdapter) RemoteBranchExists(ctx context.Context, name string) (bool, error) {
+	return a.repo.RemoteBranchExists(ctx, name)
+}
+
 func (a *gitRepoAdapter) DefaultBranch(ctx context.Context) (string, error) {
 	return a.repo.DefaultBranch(ctx)
 }
