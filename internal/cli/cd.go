@@ -53,7 +53,7 @@ func runCd(cmd *cobra.Command, args []string) error {
 		if err != nil {
 			return err
 		}
-		fmt.Println(workspace.Path)
+		printAutoCD(workspace.Path)
 		return nil
 	}
 
@@ -68,7 +68,7 @@ func runCd(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	fmt.Println(workspace.Path)
+	printAutoCD(workspace.Path)
 	return nil
 }
 

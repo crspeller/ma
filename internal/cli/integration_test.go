@@ -355,8 +355,9 @@ func TestIntegration_CdCommand(t *testing.T) {
 		if err != nil {
 			t.Fatalf("co cd failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
 		}
-		if strings.TrimSpace(stdout) != workspaceDir {
-			t.Errorf("expected path %s, got %s", workspaceDir, strings.TrimSpace(stdout))
+		expected := "__CO_CD__:" + workspaceDir
+		if strings.TrimSpace(stdout) != expected {
+			t.Errorf("expected %s, got %s", expected, strings.TrimSpace(stdout))
 		}
 	})
 
@@ -366,10 +367,27 @@ func TestIntegration_CdCommand(t *testing.T) {
 		if err != nil {
 			t.Fatalf("co cd failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
 		}
-		if strings.TrimSpace(stdout) != workspaceDir {
-			t.Errorf("expected path %s, got %s", workspaceDir, strings.TrimSpace(stdout))
+		expected := "__CO_CD__:" + workspaceDir
+		if strings.TrimSpace(stdout) != expected {
+			t.Errorf("expected %s, got %s", expected, strings.TrimSpace(stdout))
 		}
 	})
+}
+
+func TestIntegration_WorkspaceCreateAutoCD(t *testing.T) {
+	projectDir, coHome := setupTestEnv(t, "repo1")
+	_, _, _ = runCo(t, projectDir, coHome, "init", "test-proj")
+
+	stdout, stderr, err := runCo(t, projectDir, coHome, "workspace", "create", "feature-1")
+	if err != nil {
+		t.Fatalf("co workspace create failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
+	}
+
+	workspaceDir := filepath.Join(coHome, "workspaces", "test-proj", "feature-1")
+	expectedMarker := "__CO_CD__:" + workspaceDir
+	if !strings.Contains(stdout, expectedMarker) {
+		t.Errorf("expected auto-cd marker %q in output, got: %s", expectedMarker, stdout)
+	}
 }
 
 func TestIntegration_StatusFromWorkspaceDir(t *testing.T) {

@@ -107,6 +107,7 @@ func runWorkspaceCreate(cmd *cobra.Command, args []string) error {
 		fmt.Printf("Warning: failed to create worktrees for: %v\n", result.FailedRepos)
 	}
 
+	printAutoCD(result.Workspace.Path)
 	return nil
 }
 
