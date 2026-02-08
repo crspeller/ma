@@ -13,6 +13,7 @@ type Manager interface {
 	List() ([]*Workspace, error)
 	Cleanup(id string) error
 	UpdateMetadata(id string, metadata Metadata) error
+	Sync(ctx context.Context) error
 }
 
 type CreateOptions struct {
@@ -106,6 +107,13 @@ func (m *DefaultManager) Cleanup(id string) error {
 
 	os.RemoveAll(ws.Path)
 	delete(m.workspaces, id)
+	return nil
+}
+
+func (m *DefaultManager) Sync(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	return nil
 }
 

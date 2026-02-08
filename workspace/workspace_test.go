@@ -350,6 +350,55 @@ func TestCleanup_ThenRecreate(t *testing.T) {
 	}
 }
 
+func TestSync_Success(t *testing.T) {
+	mgr := newTestManager(t)
+
+	ctx := context.Background()
+	_, err := mgr.Create(ctx, CreateOptions{
+		ID:         "MM-1",
+		ProjectID:  "default",
+		BranchName: "MM-1-branch",
+	})
+	if err != nil {
+		t.Fatalf("Create failed: %v", err)
+	}
+	_, err = mgr.Create(ctx, CreateOptions{
+		ID:         "MM-2",
+		ProjectID:  "default",
+		BranchName: "MM-2-branch",
+	})
+	if err != nil {
+		t.Fatalf("Create failed: %v", err)
+	}
+
+	err = mgr.Sync(ctx)
+	if err != nil {
+		t.Fatalf("Sync failed: %v", err)
+	}
+}
+
+func TestSync_EmptyManager(t *testing.T) {
+	mgr := newTestManager(t)
+
+	ctx := context.Background()
+	err := mgr.Sync(ctx)
+	if err != nil {
+		t.Fatalf("Sync on empty manager should succeed, got: %v", err)
+	}
+}
+
+func TestSync_CancelledContext(t *testing.T) {
+	mgr := newTestManager(t)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	err := mgr.Sync(ctx)
+	if err == nil {
+		t.Fatal("expected error for cancelled context")
+	}
+}
+
 // newTestManager creates a Manager suitable for testing.
 // The implementation should provide a constructor that accepts a base path
 // for storage, so tests can use t.TempDir().

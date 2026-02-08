@@ -114,7 +114,9 @@ type mockWorkspaceManager struct {
 	workspaces  map[string]*workspace.Workspace
 	createErr   error
 	cleanupErr  error
+	syncErr     error
 	createCalls []workspace.CreateOptions
+	syncCalls   int
 }
 
 func newMockWorkspaceManager() *mockWorkspaceManager {
@@ -175,6 +177,14 @@ func (m *mockWorkspaceManager) UpdateMetadata(id string, metadata workspace.Meta
 	}
 	for k, v := range metadata {
 		ws.Metadata[k] = v
+	}
+	return nil
+}
+
+func (m *mockWorkspaceManager) Sync(ctx context.Context) error {
+	m.syncCalls++
+	if m.syncErr != nil {
+		return m.syncErr
 	}
 	return nil
 }
