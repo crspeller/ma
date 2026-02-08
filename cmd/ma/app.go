@@ -22,6 +22,7 @@ type App struct {
 type RunTicketOptions struct {
 	TicketID      string
 	Project       string
+	Agent         string
 	AutoPR        bool
 	Continue      bool
 	ContinueInput string
@@ -119,6 +120,10 @@ func (a *App) ListWorkspaces() ([]*workspace.Workspace, error) {
 
 func (a *App) CleanupWorkspace(id string) error {
 	return a.Workspace.Cleanup(id)
+}
+
+func (a *App) SyncWorkspaces(ctx context.Context) error {
+	return a.Workspace.Sync(ctx)
 }
 
 func buildBranchName(ticketID, summary string) string {
