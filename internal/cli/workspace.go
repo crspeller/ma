@@ -149,16 +149,22 @@ func runWorkspaceDelete(cmd *cobra.Command, args []string) error {
 
 	// Delete workspace using coordinator
 	result, err := coord.DeleteWorkspace(ctx, proj, workspaceName, forceDelete)
-	if err != nil {
-		return err
+
+	// Print warnings from result even if there was an error
+	if result != nil {
+		for _, repoName := range result.FailedWorktrees {
+			fmt.Fprintf(os.Stderr, "Warning: could not remove worktree for %s\n", repoName)
+		}
+		for _, repoName := range result.FailedBranches {
+			fmt.Fprintf(os.Stderr, "Warning: could not delete branch in %s\n", repoName)
+		}
+		if result.FailedDirRemoval {
+			fmt.Fprintf(os.Stderr, "Warning: could not remove workspace directory\n")
+		}
 	}
 
-	// Format output
-	for _, repoName := range result.FailedWorktrees {
-		fmt.Fprintf(os.Stderr, "Warning: could not remove worktree for %s\n", repoName)
-	}
-	for _, repoName := range result.FailedBranches {
-		fmt.Fprintf(os.Stderr, "Warning: could not delete branch in %s\n", repoName)
+	if err != nil {
+		return err
 	}
 
 	fmt.Printf("Deleted workspace '%s'\n", workspaceName)

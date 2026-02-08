@@ -186,8 +186,9 @@ func (c *Coordinator) CreateWorkspace(ctx context.Context, proj *co.Project, nam
 
 // DeleteWorkspaceResult contains the result of workspace deletion.
 type DeleteWorkspaceResult struct {
-	FailedWorktrees []string // repos where worktree removal failed
-	FailedBranches  []string // repos where branch deletion failed
+	FailedWorktrees  []string // repos where worktree removal failed
+	FailedBranches   []string // repos where branch deletion failed
+	FailedDirRemoval bool     // true if workspace directory removal failed
 }
 
 // DeleteWorkspace removes a workspace's worktrees and branches.
@@ -270,9 +271,20 @@ func (c *Coordinator) DeleteWorkspace(ctx context.Context, proj *co.Project, nam
 	}
 
 	// Remove workspace directory
-	_ = os.RemoveAll(workspace.Path)
+	if err := os.RemoveAll(workspace.Path); err != nil {
+		result.FailedDirRemoval = true
+	}
 
-	// Remove workspace from project
+	// Only remove metadata if all cleanup succeeded
+	hasFailures := len(result.FailedWorktrees) > 0 ||
+		len(result.FailedBranches) > 0 ||
+		result.FailedDirRemoval
+
+	if hasFailures {
+		return result, fmt.Errorf("workspace cleanup incomplete; not removing from project (retry with delete)")
+	}
+
+	// All cleanup succeeded — safe to remove metadata
 	proj.Workspaces = append(proj.Workspaces[:workspaceIdx], proj.Workspaces[workspaceIdx+1:]...)
 	if err := c.Store.SaveProject(proj); err != nil {
 		return nil, fmt.Errorf("save project: %w", err)

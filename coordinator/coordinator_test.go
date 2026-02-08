@@ -1254,14 +1254,14 @@ func TestDeleteWorkspace_RemoveWorktreeFails(t *testing.T) {
 
 	coord := New(store, opener)
 	result, err := coord.DeleteWorkspace(ctx, proj, "to-delete", true)
-	if err != nil {
-		t.Fatalf("DeleteWorkspace failed: %v", err)
+	if err == nil {
+		t.Fatal("expected error due to failed worktree removal")
 	}
 	if len(result.FailedWorktrees) != 1 || result.FailedWorktrees[0] != "repo1" {
 		t.Errorf("expected FailedWorktrees=[repo1], got %v", result.FailedWorktrees)
 	}
-	if len(proj.Workspaces) != 0 {
-		t.Error("expected workspace to be removed from project")
+	if len(proj.Workspaces) != 1 {
+		t.Error("expected workspace metadata to be preserved on failure")
 	}
 }
 
@@ -1299,14 +1299,17 @@ func TestDeleteWorkspace_DeleteBranchFails(t *testing.T) {
 
 	coord := New(store, opener)
 	result, err := coord.DeleteWorkspace(ctx, proj, "to-delete", true)
-	if err != nil {
-		t.Fatalf("DeleteWorkspace failed: %v", err)
+	if err == nil {
+		t.Fatal("expected error due to failed branch deletion")
 	}
 	if len(result.FailedWorktrees) != 0 {
 		t.Errorf("expected no FailedWorktrees, got %v", result.FailedWorktrees)
 	}
 	if len(result.FailedBranches) != 1 || result.FailedBranches[0] != "repo1" {
 		t.Errorf("expected FailedBranches=[repo1], got %v", result.FailedBranches)
+	}
+	if len(proj.Workspaces) != 1 {
+		t.Error("expected workspace metadata to be preserved on failure")
 	}
 }
 
@@ -1341,14 +1344,71 @@ func TestDeleteWorkspace_OpenFailsDuringDelete(t *testing.T) {
 
 	coord := New(store, opener)
 	result, err := coord.DeleteWorkspace(ctx, proj, "to-delete", true)
-	if err != nil {
-		t.Fatalf("DeleteWorkspace failed: %v", err)
+	if err == nil {
+		t.Fatal("expected error due to failed repo open")
 	}
 	if len(result.FailedWorktrees) != 1 {
 		t.Errorf("expected 1 FailedWorktree, got %v", result.FailedWorktrees)
 	}
-	if len(proj.Workspaces) != 0 {
-		t.Error("expected workspace to be removed from project")
+	if len(proj.Workspaces) != 1 {
+		t.Error("expected workspace metadata to be preserved on failure")
+	}
+}
+
+func TestDeleteWorkspace_PartialFailurePreservesMetadata(t *testing.T) {
+	ctx := context.Background()
+	store := newMockStore()
+	opener := newMockOpener()
+
+	repo1 := newMockRepository("/root/repo1", "main", "abc123")
+	repo2 := newMockRepository("/root/repo2", "main", "def456")
+	repo2.removeWorktreeErr = errors.New("remove failed")
+	opener.addRepo(repo1)
+	opener.addRepo(repo2)
+
+	proj := &co.Project{
+		Name:     "test-proj",
+		RootPath: "/root",
+		Repositories: []co.Repository{
+			{Name: "repo1", Path: "/root/repo1", DefaultBranch: "main"},
+			{Name: "repo2", Path: "/root/repo2", DefaultBranch: "main"},
+		},
+		Workspaces: []co.Workspace{
+			{
+				Name: "to-delete",
+				Path: "/tmp/workspaces/test-proj/to-delete",
+				RepoStates: map[string]co.RepoState{
+					"repo1": {
+						WorktreePath: "/tmp/workspaces/test-proj/to-delete/repo1",
+						BranchName:   "co/to-delete",
+						Status:       co.RepoStatusCreated,
+					},
+					"repo2": {
+						WorktreePath: "/tmp/workspaces/test-proj/to-delete/repo2",
+						BranchName:   "co/to-delete",
+						Status:       co.RepoStatusCreated,
+					},
+				},
+				CreatedAt: time.Now(),
+			},
+		},
+	}
+	store.projects["test-proj"] = proj
+
+	coord := New(store, opener)
+	result, err := coord.DeleteWorkspace(ctx, proj, "to-delete", true)
+	if err == nil {
+		t.Fatal("expected error due to partial failure")
+	}
+	if len(result.FailedWorktrees) != 1 || result.FailedWorktrees[0] != "repo2" {
+		t.Errorf("expected FailedWorktrees=[repo2], got %v", result.FailedWorktrees)
+	}
+	// Metadata should be preserved so user can retry
+	if len(proj.Workspaces) != 1 {
+		t.Error("expected workspace metadata to be preserved on partial failure")
+	}
+	if proj.Workspaces[0].Name != "to-delete" {
+		t.Errorf("expected preserved workspace name 'to-delete', got %q", proj.Workspaces[0].Name)
 	}
 }
 
