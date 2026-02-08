@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -549,5 +550,52 @@ func TestIsSubpath_EdgeCases(t *testing.T) {
 				t.Errorf("isSubpath(%q, %q) = %v, want %v", tt.parent, tt.child, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestLockProject(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("flock not available on Windows")
+	}
+
+	tempDir := t.TempDir()
+	store := NewStore(tempDir)
+
+	lock, err := store.LockProject("test-project")
+	if err != nil {
+		t.Fatalf("lock project: %v", err)
+	}
+
+	if err := lock.Close(); err != nil {
+		t.Fatalf("unlock project: %v", err)
+	}
+}
+
+func TestLockProject_BlocksConcurrentAccess(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("flock not available on Windows")
+	}
+
+	tempDir := t.TempDir()
+	store := NewStore(tempDir)
+
+	// Acquire first lock
+	lock1, err := store.LockProject("test-project")
+	if err != nil {
+		t.Fatalf("first lock: %v", err)
+	}
+	defer lock1.Close()
+
+	// Try non-blocking lock to verify the file is locked
+	lockPath := filepath.Join(tempDir, "projects", "test-project", "project.lock")
+	file, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0644)
+	if err != nil {
+		t.Fatalf("open lock file: %v", err)
+	}
+	defer file.Close()
+
+	err = syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	if err == nil {
+		t.Fatal("expected non-blocking lock to fail while first lock is held")
 	}
 }

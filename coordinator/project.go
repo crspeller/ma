@@ -17,6 +17,13 @@ type InitProjectResult struct {
 // InitProject initializes or updates a project by discovering git repositories
 // in the given root path.
 func (c *Coordinator) InitProject(ctx context.Context, name, rootPath string) (*InitProjectResult, error) {
+	// Acquire project lock
+	lock, err := c.Store.LockProject(name)
+	if err != nil {
+		return nil, fmt.Errorf("lock project: %w", err)
+	}
+	defer lock.Close()
+
 	// Check if project already exists
 	existing, err := c.Store.LoadProject(name)
 	if err != nil && err != co.ErrProjectNotFound {

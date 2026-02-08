@@ -33,6 +33,13 @@ type CreateWorkspaceResult struct {
 
 // CreateWorkspace creates a new workspace by creating worktrees in all project repositories.
 func (c *Coordinator) CreateWorkspace(ctx context.Context, proj *co.Project, name string, opts CreateWorkspaceOptions) (*CreateWorkspaceResult, error) {
+	// Acquire project lock
+	lock, err := c.Store.LockProject(proj.Name)
+	if err != nil {
+		return nil, fmt.Errorf("lock project: %w", err)
+	}
+	defer lock.Close()
+
 	// Check if workspace already exists
 	for _, w := range proj.Workspaces {
 		if w.Name == name {
@@ -193,6 +200,13 @@ type DeleteWorkspaceResult struct {
 
 // DeleteWorkspace removes a workspace's worktrees and branches.
 func (c *Coordinator) DeleteWorkspace(ctx context.Context, proj *co.Project, name string, force bool) (*DeleteWorkspaceResult, error) {
+	// Acquire project lock
+	lock, err := c.Store.LockProject(proj.Name)
+	if err != nil {
+		return nil, fmt.Errorf("lock project: %w", err)
+	}
+	defer lock.Close()
+
 	// Find workspace
 	var workspaceIdx int = -1
 	var workspace *co.Workspace

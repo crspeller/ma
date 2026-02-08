@@ -4,6 +4,7 @@ package coordinator
 
 import (
 	"context"
+	"io"
 
 	co "github.com/christopher/co"
 )
@@ -44,6 +45,7 @@ type Store interface {
 	ListProjects() ([]string, error)
 	WorkspacesPath(projectName string) string
 	ProjectPath(name string) string
+	LockProject(name string) (io.Closer, error)
 }
 
 // Coordinator is the main entry point for library operations.

@@ -3,6 +3,7 @@ package coordinator
 import (
 	"context"
 	"errors"
+	"io"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -160,6 +161,11 @@ func (m *mockOpener) Discover(ctx context.Context, rootPath string) ([]string, e
 	return m.discoverResp, nil
 }
 
+// mockLock implements io.Closer for testing.
+type mockLock struct{}
+
+func (l *mockLock) Close() error { return nil }
+
 // mockStore implements Store for testing.
 type mockStore struct {
 	projects       map[string]*co.Project
@@ -231,6 +237,10 @@ func (m *mockStore) WorkspacesPath(projectName string) string {
 
 func (m *mockStore) ProjectPath(name string) string {
 	return "/tmp/projects/" + name + "/project.yaml"
+}
+
+func (m *mockStore) LockProject(name string) (io.Closer, error) {
+	return &mockLock{}, nil
 }
 
 func TestInitProject(t *testing.T) {

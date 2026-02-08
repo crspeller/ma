@@ -2,9 +2,11 @@ package storage
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	co "github.com/christopher/co"
 	"gopkg.in/yaml.v3"
@@ -256,6 +258,39 @@ func isSubpath(parent, child string) bool {
 		return false
 	}
 	return !filepath.IsAbs(rel)
+}
+
+// projectLock represents an acquired file lock.
+type projectLock struct {
+	file *os.File
+}
+
+// Close releases the file lock and closes the lock file.
+func (l *projectLock) Close() error {
+	defer l.file.Close()
+	return syscall.Flock(int(l.file.Fd()), syscall.LOCK_UN)
+}
+
+// LockProject acquires an exclusive file lock for the named project.
+// The caller must close the returned io.Closer to release the lock.
+func (s *Store) LockProject(name string) (io.Closer, error) {
+	lockPath := filepath.Join(s.basePath, "projects", name, "project.lock")
+
+	if err := os.MkdirAll(filepath.Dir(lockPath), 0755); err != nil {
+		return nil, fmt.Errorf("create lock directory: %w", err)
+	}
+
+	file, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0644)
+	if err != nil {
+		return nil, fmt.Errorf("open lock file: %w", err)
+	}
+
+	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX); err != nil {
+		file.Close()
+		return nil, fmt.Errorf("acquire lock: %w", err)
+	}
+
+	return &projectLock{file: file}, nil
 }
 
 // BasePath returns the store's base path
