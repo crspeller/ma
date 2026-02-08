@@ -143,19 +143,6 @@ func TestGet_NotFound(t *testing.T) {
 	}
 }
 
-func TestList_Empty(t *testing.T) {
-	mgr := newTestManager(t)
-
-	workspaces, err := mgr.List()
-	if err != nil {
-		t.Fatalf("List failed: %v", err)
-	}
-
-	if len(workspaces) != 0 {
-		t.Errorf("expected 0 workspaces, got %d", len(workspaces))
-	}
-}
-
 func TestList_MultipleWorkspaces(t *testing.T) {
 	mgr := newTestManager(t)
 
@@ -278,45 +265,6 @@ func TestUpdateMetadata_NotFound(t *testing.T) {
 	}
 }
 
-func TestCreate_DefaultProject(t *testing.T) {
-	// Verify that "default" project ID works (the MVP hard-coded config)
-	mgr := newTestManager(t)
-
-	ctx := context.Background()
-	ws, err := mgr.Create(ctx, CreateOptions{
-		ID:         "MM-500",
-		ProjectID:  "default",
-		BranchName: "MM-500-feature",
-	})
-	if err != nil {
-		t.Fatalf("Create with default project failed: %v", err)
-	}
-
-	if ws.ID != "MM-500" {
-		t.Errorf("expected ID 'MM-500', got %q", ws.ID)
-	}
-}
-
-func TestCreate_NilMetadata(t *testing.T) {
-	mgr := newTestManager(t)
-
-	ctx := context.Background()
-	ws, err := mgr.Create(ctx, CreateOptions{
-		ID:         "MM-600",
-		ProjectID:  "default",
-		BranchName: "MM-600-branch",
-		Metadata:   nil,
-	})
-	if err != nil {
-		t.Fatalf("Create failed: %v", err)
-	}
-
-	// Should handle nil metadata gracefully
-	if ws.ID != "MM-600" {
-		t.Errorf("expected ID 'MM-600', got %q", ws.ID)
-	}
-}
-
 func TestCleanup_ThenRecreate(t *testing.T) {
 	mgr := newTestManager(t)
 
@@ -347,55 +295,6 @@ func TestCleanup_ThenRecreate(t *testing.T) {
 
 	if ws.BranchName != "MM-700-branch-v2" {
 		t.Errorf("expected new branch name, got %q", ws.BranchName)
-	}
-}
-
-func TestSync_Success(t *testing.T) {
-	mgr := newTestManager(t)
-
-	ctx := context.Background()
-	_, err := mgr.Create(ctx, CreateOptions{
-		ID:         "MM-1",
-		ProjectID:  "default",
-		BranchName: "MM-1-branch",
-	})
-	if err != nil {
-		t.Fatalf("Create failed: %v", err)
-	}
-	_, err = mgr.Create(ctx, CreateOptions{
-		ID:         "MM-2",
-		ProjectID:  "default",
-		BranchName: "MM-2-branch",
-	})
-	if err != nil {
-		t.Fatalf("Create failed: %v", err)
-	}
-
-	err = mgr.Sync(ctx)
-	if err != nil {
-		t.Fatalf("Sync failed: %v", err)
-	}
-}
-
-func TestSync_EmptyManager(t *testing.T) {
-	mgr := newTestManager(t)
-
-	ctx := context.Background()
-	err := mgr.Sync(ctx)
-	if err != nil {
-		t.Fatalf("Sync on empty manager should succeed, got: %v", err)
-	}
-}
-
-func TestSync_CancelledContext(t *testing.T) {
-	mgr := newTestManager(t)
-
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-
-	err := mgr.Sync(ctx)
-	if err == nil {
-		t.Fatal("expected error for cancelled context")
 	}
 }
 

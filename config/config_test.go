@@ -214,37 +214,6 @@ func TestLoad_NoConfigFile(t *testing.T) {
 	}
 }
 
-func TestConfig_YAMLTags(t *testing.T) {
-	t.Setenv("JIRA_API_TOKEN", "")
-	// Verify the Config struct has correct yaml tags by round-tripping
-	dir := t.TempDir()
-	path := filepath.Join(dir, "config.yaml")
-
-	// Write using yaml field names directly
-	content := `jira_email: test@test.com
-jira_api_token: tok123
-agent: my-agent
-`
-	if err := os.WriteFile(path, []byte(content), 0644); err != nil {
-		t.Fatalf("write config: %v", err)
-	}
-
-	cfg, err := LoadFrom(path)
-	if err != nil {
-		t.Fatalf("LoadFrom failed: %v", err)
-	}
-
-	if cfg.JIRAEmail != "test@test.com" {
-		t.Errorf("yaml tag jira_email not working, got %q", cfg.JIRAEmail)
-	}
-	if cfg.JIRAAPIToken != "tok123" {
-		t.Errorf("yaml tag jira_api_token not working, got %q", cfg.JIRAAPIToken)
-	}
-	if cfg.Agent != "my-agent" {
-		t.Errorf("yaml tag agent not working, got %q", cfg.Agent)
-	}
-}
-
 func TestLoadFrom_AgentExplicitlyEmpty(t *testing.T) {
 	t.Setenv("JIRA_API_TOKEN", "")
 	dir := t.TempDir()

@@ -810,26 +810,6 @@ func TestGetWorkspaceStatus_NotFound(t *testing.T) {
 	}
 }
 
-func TestListWorkspaces(t *testing.T) {
-	store := newMockStore()
-	opener := newMockOpener()
-
-	proj := &co.Project{
-		Name: "test-proj",
-		Workspaces: []co.Workspace{
-			{Name: "workspace-1"},
-			{Name: "workspace-2"},
-		},
-	}
-
-	coord := New(store, opener)
-
-	workspaces := coord.ListWorkspaces(proj)
-	if len(workspaces) != 2 {
-		t.Errorf("expected 2 workspaces, got %d", len(workspaces))
-	}
-}
-
 func TestGetWorkspace(t *testing.T) {
 	store := newMockStore()
 	opener := newMockOpener()

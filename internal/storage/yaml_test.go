@@ -3,6 +3,8 @@ package storage
 import (
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -389,4 +391,124 @@ func TestFindWorkspaceByPath(t *testing.T) {
 			t.Errorf("expected ErrWorkspaceNotFound, got %v", err)
 		}
 	})
+}
+
+func TestSaveProject_MkdirAllFailure(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("permission tests not reliable on Windows")
+	}
+
+	tempDir := t.TempDir()
+	// Place a regular file where the "projects" directory would be created
+	projectsPath := filepath.Join(tempDir, "projects")
+	if err := os.WriteFile(projectsPath, []byte("not a dir"), 0644); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
+
+	store := NewStore(tempDir)
+	err := store.SaveProject(&co.Project{Name: "test"})
+	if err == nil {
+		t.Fatal("expected error when MkdirAll fails")
+	}
+	if !strings.Contains(err.Error(), "create project directory") {
+		t.Errorf("expected 'create project directory' in error, got: %v", err)
+	}
+}
+
+func TestSaveProject_WriteFileFailure(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("permission tests not reliable on Windows")
+	}
+
+	tempDir := t.TempDir()
+	projDir := filepath.Join(tempDir, "projects", "test")
+	if err := os.MkdirAll(projDir, 0755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	// Make directory read-only so WriteFile fails
+	if err := os.Chmod(projDir, 0555); err != nil {
+		t.Fatalf("chmod: %v", err)
+	}
+	t.Cleanup(func() { os.Chmod(projDir, 0755) })
+
+	store := NewStore(tempDir)
+	err := store.SaveProject(&co.Project{Name: "test"})
+	if err == nil {
+		t.Fatal("expected error when WriteFile fails")
+	}
+	if !strings.Contains(err.Error(), "write project file") {
+		t.Errorf("expected 'write project file' in error, got: %v", err)
+	}
+}
+
+func TestLoadProject_MalformedYAML(t *testing.T) {
+	tempDir := t.TempDir()
+	projDir := filepath.Join(tempDir, "projects", "bad-yaml")
+	if err := os.MkdirAll(projDir, 0755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	// Write invalid YAML
+	yamlPath := filepath.Join(projDir, "project.yaml")
+	if err := os.WriteFile(yamlPath, []byte("{{invalid yaml:::"), 0644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+
+	store := NewStore(tempDir)
+	_, err := store.LoadProject("bad-yaml")
+	if err == nil {
+		t.Fatal("expected error for malformed YAML")
+	}
+	if !strings.Contains(err.Error(), "unmarshal project") {
+		t.Errorf("expected 'unmarshal project' in error, got: %v", err)
+	}
+}
+
+func TestListProjects_ReadDirError(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("permission tests not reliable on Windows")
+	}
+
+	tempDir := t.TempDir()
+	projDir := filepath.Join(tempDir, "projects")
+	if err := os.MkdirAll(projDir, 0755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := os.Chmod(projDir, 0000); err != nil {
+		t.Fatalf("chmod: %v", err)
+	}
+	t.Cleanup(func() { os.Chmod(projDir, 0755) })
+
+	store := NewStore(tempDir)
+	_, err := store.ListProjects()
+	if err == nil {
+		t.Fatal("expected error for unreadable directory")
+	}
+	if !strings.Contains(err.Error(), "read projects directory") {
+		t.Errorf("expected 'read projects directory' in error, got: %v", err)
+	}
+}
+
+func TestIsSubpath_EdgeCases(t *testing.T) {
+	tests := []struct {
+		name   string
+		parent string
+		child  string
+		want   bool
+	}{
+		{"SamePath", "/a", "/a", false},
+		{"Child", "/a", "/a/b", true},
+		{"DifferentTree", "/a", "/b", false},
+		{"ParentNotChild", "/a/b", "/a", false},
+		{"DeeperChild", "/a", "/a/b/c", true},
+		{"PrefixButNotSubpath", "/a/b", "/a/bc", false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := isSubpath(tt.parent, tt.child)
+			if got != tt.want {
+				t.Errorf("isSubpath(%q, %q) = %v, want %v", tt.parent, tt.child, got, tt.want)
+			}
+		})
+	}
 }

@@ -483,3 +483,59 @@ func TestGoGitRepository_CreateBranch_WithBaseBranch(t *testing.T) {
 		t.Error("derived should NOT point to HEAD")
 	}
 }
+
+func TestGoGitRepository_RemoteBranchExists(t *testing.T) {
+	// Create a "remote" repo
+	remoteDir := setupTestRepo(t)
+	runGitCmd(t, remoteDir, "branch", "feature-remote")
+
+	// Clone from the remote
+	parentDir := t.TempDir()
+	cloneDir := filepath.Join(parentDir, "clone")
+	runGitCmd(t, parentDir, "clone", remoteDir, cloneDir)
+	runGitCmd(t, cloneDir, "config", "user.email", "test@example.com")
+	runGitCmd(t, cloneDir, "config", "user.name", "Test User")
+
+	opener := NewGoGitOpener()
+	ctx := context.Background()
+
+	repo, err := opener.Open(ctx, cloneDir)
+	if err != nil {
+		t.Fatalf("open clone: %v", err)
+	}
+
+	t.Run("ExistingRemoteBranch", func(t *testing.T) {
+		exists, err := repo.RemoteBranchExists(ctx, "feature-remote")
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if !exists {
+			t.Error("expected remote branch 'feature-remote' to exist")
+		}
+	})
+
+	t.Run("NonexistentRemoteBranch", func(t *testing.T) {
+		exists, err := repo.RemoteBranchExists(ctx, "no-such-branch")
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if exists {
+			t.Error("expected remote branch 'no-such-branch' to not exist")
+		}
+	})
+
+	t.Run("DefaultBranchOnRemote", func(t *testing.T) {
+		// The default branch should be tracked as origin/main or origin/master
+		defaultBranch, err := repo.DefaultBranch(ctx)
+		if err != nil {
+			t.Fatalf("default branch: %v", err)
+		}
+		exists, err := repo.RemoteBranchExists(ctx, defaultBranch)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if !exists {
+			t.Errorf("expected remote branch %q to exist", defaultBranch)
+		}
+	})
+}

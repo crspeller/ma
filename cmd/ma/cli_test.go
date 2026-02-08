@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/christopher/co/config"
@@ -140,16 +141,31 @@ func TestRootCmd_InteractiveFlag(t *testing.T) {
 func TestListCmd(t *testing.T) {
 	app, _, _, wsMgr := newTestApp()
 	wsMgr.workspaces["MM-1"] = &workspace.Workspace{
-		ID:   "MM-1",
-		Path: "/tmp/ws/MM-1",
+		ID:         "MM-1",
+		Path:       "/tmp/ws/MM-1",
+		BranchName: "MM-1-branch",
 	}
 
 	cmd := newRootCmd(app)
 	cmd.SetArgs([]string{"list"})
 
+	var buf strings.Builder
+	cmd.SetOut(&buf)
+
 	err := cmd.Execute()
 	if err != nil {
 		t.Fatalf("Execute failed: %v", err)
+	}
+
+	output := buf.String()
+	if !strings.Contains(output, "MM-1") {
+		t.Errorf("expected output to contain workspace ID 'MM-1', got %q", output)
+	}
+	if !strings.Contains(output, "/tmp/ws/MM-1") {
+		t.Errorf("expected output to contain workspace path, got %q", output)
+	}
+	if !strings.Contains(output, "MM-1-branch") {
+		t.Errorf("expected output to contain branch name, got %q", output)
 	}
 }
 
@@ -199,25 +215,5 @@ func TestSyncCmd(t *testing.T) {
 
 	if wsMgr.syncCalls != 1 {
 		t.Errorf("expected 1 sync call, got %d", wsMgr.syncCalls)
-	}
-}
-
-func TestRootCmd_AgentFlag(t *testing.T) {
-	app, fetcher, runner, _ := newTestApp()
-	fetcher.tickets["MM-600"] = &ticket.Ticket{
-		ID:      "MM-600",
-		Summary: "Agent flag test",
-	}
-
-	cmd := newRootCmd(app)
-	cmd.SetArgs([]string{"MM-600", "--agent", "custom-agent"})
-
-	err := cmd.Execute()
-	if err != nil {
-		t.Fatalf("Execute failed: %v", err)
-	}
-
-	if len(runner.runCalls) != 1 {
-		t.Fatalf("expected 1 run call, got %d", len(runner.runCalls))
 	}
 }

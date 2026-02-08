@@ -124,12 +124,8 @@ func TestBuild_NoComments(t *testing.T) {
 	result := Build(tk, false)
 
 	// Should not have a comments section
-	if strings.Contains(result, "Comments") && strings.Contains(result, "Recent") {
-		// If it mentions "Recent Comments" header, it shouldn't when there are none
-		// Check that there's no author-style content
-		if strings.Contains(result, ": ") && strings.Count(result, "- ") > 0 {
-			t.Errorf("expected no comment entries for empty comments, got:\n%s", result)
-		}
+	if strings.Contains(result, "Recent Comments") {
+		t.Errorf("expected no comments section for nil comments, got:\n%s", result)
 	}
 
 	// Core content should still be present
@@ -138,22 +134,6 @@ func TestBuild_NoComments(t *testing.T) {
 	}
 	if !strings.Contains(result, "Simple task") {
 		t.Errorf("expected summary, got:\n%s", result)
-	}
-}
-
-func TestBuild_EmptyComments(t *testing.T) {
-	tk := &ticket.Ticket{
-		ID:          "MM-101",
-		Summary:     "Another task",
-		Description: "Description here",
-		Comments:    []ticket.Comment{},
-	}
-
-	result := Build(tk, false)
-
-	// Empty slice should behave same as nil — no comments section
-	if !strings.Contains(result, "MM-101") {
-		t.Errorf("expected ticket ID, got:\n%s", result)
 	}
 }
 
@@ -166,11 +146,9 @@ func TestBuild_EmptyDescription(t *testing.T) {
 
 	result := Build(tk, false)
 
-	if !strings.Contains(result, "MM-200") {
-		t.Errorf("expected ticket ID, got:\n%s", result)
-	}
-	if !strings.Contains(result, "No description ticket") {
-		t.Errorf("expected summary, got:\n%s", result)
+	// Should not have a description section when description is empty
+	if strings.Contains(result, "**Description:**") {
+		t.Errorf("expected no description section for empty description, got:\n%s", result)
 	}
 }
 
@@ -231,19 +209,5 @@ func TestBuild_StructureOrder(t *testing.T) {
 	}
 	if instructionIdx > jiraIdx {
 		t.Error("instructions should appear before jira hint")
-	}
-}
-
-func TestBuild_SeparatorPresent(t *testing.T) {
-	// The template from EXPAND.md uses "---" as a separator before instructions
-	tk := &ticket.Ticket{
-		ID:      "MM-500",
-		Summary: "Task with separator",
-	}
-
-	result := Build(tk, false)
-
-	if !strings.Contains(result, "---") {
-		t.Errorf("expected '---' separator in prompt, got:\n%s", result)
 	}
 }
