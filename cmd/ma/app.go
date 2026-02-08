@@ -1,0 +1,145 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/christopher/co/agent"
+	"github.com/christopher/co/config"
+	"github.com/christopher/co/prompt"
+	"github.com/christopher/co/ticket"
+	"github.com/christopher/co/workspace"
+)
+
+type App struct {
+	Config    *config.Config
+	Fetcher   ticket.Fetcher
+	Runner    agent.Runner
+	Workspace workspace.Manager
+}
+
+type RunTicketOptions struct {
+	TicketID      string
+	Project       string
+	AutoPR        bool
+	Continue      bool
+	ContinueInput string
+	DryRun        bool
+	Interactive   bool
+}
+
+func (a *App) RunTicket(ctx context.Context, opts RunTicketOptions) error {
+	// Continue an existing session
+	if opts.Continue {
+		return a.continueTicket(ctx, opts)
+	}
+
+	// Interactive mode on existing workspace
+	if opts.Interactive {
+		return a.interactiveTicket(ctx, opts)
+	}
+
+	// Fetch ticket from JIRA
+	tk, err := a.Fetcher.Fetch(ctx, opts.TicketID)
+	if err != nil {
+		return fmt.Errorf("fetch ticket: %w", err)
+	}
+
+	// Build prompt
+	p := prompt.Build(tk, opts.AutoPR)
+
+	// Dry run — just fetch and build prompt, don't create workspace or run agent
+	if opts.DryRun {
+		return nil
+	}
+
+	// Create workspace
+	branchName := buildBranchName(tk.ID, tk.Summary)
+	ws, err := a.Workspace.Create(ctx, workspace.CreateOptions{
+		ID:         tk.ID,
+		ProjectID:  opts.Project,
+		BranchName: branchName,
+		Metadata:   workspace.Metadata{"ticket_id": tk.ID},
+	})
+	if err != nil {
+		return fmt.Errorf("create workspace: %w", err)
+	}
+
+	// Run agent
+	result, err := a.Runner.Run(ctx, agent.RunOptions{
+		WorkDir: ws.Path,
+		Prompt:  p,
+	})
+	if err != nil {
+		return fmt.Errorf("run agent: %w", err)
+	}
+
+	// Save session ID to workspace metadata
+	if result.SessionID != "" {
+		a.Workspace.UpdateMetadata(tk.ID, workspace.Metadata{"session_id": result.SessionID})
+	}
+
+	return nil
+}
+
+func (a *App) continueTicket(ctx context.Context, opts RunTicketOptions) error {
+	ws, err := a.Workspace.Get(opts.TicketID)
+	if err != nil {
+		return fmt.Errorf("get workspace: %w", err)
+	}
+
+	sessionID := ws.Metadata["session_id"]
+
+	result, err := a.Runner.Continue(ctx, sessionID, opts.ContinueInput)
+	if err != nil {
+		return fmt.Errorf("continue agent: %w", err)
+	}
+
+	if result.SessionID != "" {
+		a.Workspace.UpdateMetadata(opts.TicketID, workspace.Metadata{"session_id": result.SessionID})
+	}
+
+	return nil
+}
+
+func (a *App) interactiveTicket(ctx context.Context, opts RunTicketOptions) error {
+	ws, err := a.Workspace.Get(opts.TicketID)
+	if err != nil {
+		return fmt.Errorf("get workspace: %w", err)
+	}
+
+	sessionID := ws.Metadata["session_id"]
+	return a.Runner.Interactive(ctx, ws.Path, sessionID)
+}
+
+func (a *App) ListWorkspaces() ([]*workspace.Workspace, error) {
+	return a.Workspace.List()
+}
+
+func (a *App) CleanupWorkspace(id string) error {
+	return a.Workspace.Cleanup(id)
+}
+
+func buildBranchName(ticketID, summary string) string {
+	// Lowercase, replace spaces with hyphens, strip non-alphanumeric
+	slug := strings.ToLower(summary)
+	slug = strings.ReplaceAll(slug, " ", "-")
+
+	var clean []byte
+	for _, c := range []byte(slug) {
+		if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' {
+			clean = append(clean, c)
+		}
+	}
+	slug = string(clean)
+
+	// Trim trailing hyphens and limit length
+	slug = strings.Trim(slug, "-")
+	if len(slug) > 40 {
+		slug = slug[:40]
+		slug = strings.TrimRight(slug, "-")
+	}
+
+	return ticketID + "-" + slug
+}
