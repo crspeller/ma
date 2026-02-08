@@ -18,8 +18,8 @@ func (a *gitRepoAdapter) CreateWorktree(ctx context.Context, path, branch string
 	})
 }
 
-func (a *gitRepoAdapter) RemoveWorktree(ctx context.Context, path string) error {
-	return a.repo.RemoveWorktree(ctx, path)
+func (a *gitRepoAdapter) RemoveWorktree(ctx context.Context, path string, force bool) error {
+	return a.repo.RemoveWorktree(ctx, path, force)
 }
 
 func (a *gitRepoAdapter) CreateBranch(ctx context.Context, name string, baseBranch string, force bool) error {

@@ -369,7 +369,7 @@ func TestGoGitRepository_WorktreeOperations(t *testing.T) {
 	})
 
 	t.Run("RemoveWorktree", func(t *testing.T) {
-		err := repo.RemoveWorktree(ctx, worktreePath)
+		err := repo.RemoveWorktree(ctx, worktreePath, true)
 		if err != nil {
 			t.Fatalf("remove worktree: %v", err)
 		}

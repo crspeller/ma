@@ -61,7 +61,7 @@ func (m *mockRepository) CreateWorktree(ctx context.Context, path, branch string
 	return nil
 }
 
-func (m *mockRepository) RemoveWorktree(ctx context.Context, path string) error {
+func (m *mockRepository) RemoveWorktree(ctx context.Context, path string, force bool) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.removeWorktreeErr != nil {

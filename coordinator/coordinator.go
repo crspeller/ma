@@ -19,7 +19,7 @@ type WorktreeOptions struct {
 // This interface is owned by the coordinator package (consumer-owned interface pattern).
 type GitRepository interface {
 	CreateWorktree(ctx context.Context, path, branch string, opts WorktreeOptions) error
-	RemoveWorktree(ctx context.Context, path string) error
+	RemoveWorktree(ctx context.Context, path string, force bool) error
 	CreateBranch(ctx context.Context, name string, baseBranch string, force bool) error
 	DeleteBranch(ctx context.Context, name string, force bool) error
 	BranchExists(ctx context.Context, name string) (bool, error)

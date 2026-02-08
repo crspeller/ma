@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 
 	co "github.com/christopher/co"
@@ -242,7 +243,7 @@ func (c *Coordinator) DeleteWorkspace(ctx context.Context, proj *co.Project, nam
 			}
 			dirty, err := repoObj.IsDirty(ctx)
 			if err != nil {
-				continue
+				return nil, fmt.Errorf("check dirty state of %s: %w (use --force to skip)", repoName, err)
 			}
 			if dirty {
 				return nil, fmt.Errorf("%w: %s has uncommitted changes (use --force to override)", co.ErrWorkspaceDirty, repoName)
@@ -274,7 +275,7 @@ func (c *Coordinator) DeleteWorkspace(ctx context.Context, proj *co.Project, nam
 		}
 
 		// Remove worktree
-		if err := repoObj.RemoveWorktree(ctx, state.WorktreePath); err != nil {
+		if err := repoObj.RemoveWorktree(ctx, state.WorktreePath, force); err != nil {
 			result.FailedWorktrees = append(result.FailedWorktrees, repoName)
 		}
 
@@ -284,8 +285,12 @@ func (c *Coordinator) DeleteWorkspace(ctx context.Context, proj *co.Project, nam
 		}
 	}
 
-	// Remove workspace directory
-	if err := os.RemoveAll(workspace.Path); err != nil {
+	// Remove workspace directory (verify path is under expected base first)
+	expectedBase := c.Store.WorkspacesPath(proj.Name)
+	rel, err := filepath.Rel(expectedBase, workspace.Path)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		result.FailedDirRemoval = true
+	} else if err := os.RemoveAll(workspace.Path); err != nil {
 		result.FailedDirRemoval = true
 	}
 

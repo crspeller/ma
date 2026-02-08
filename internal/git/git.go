@@ -25,7 +25,7 @@ type Worktree struct {
 type Repository interface {
 	// Worktree operations
 	CreateWorktree(ctx context.Context, path, branch string, opts WorktreeOptions) error
-	RemoveWorktree(ctx context.Context, path string) error
+	RemoveWorktree(ctx context.Context, path string, force bool) error
 	ListWorktrees(ctx context.Context) ([]Worktree, error)
 
 	// Branch operations
