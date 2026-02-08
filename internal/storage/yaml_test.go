@@ -488,6 +488,45 @@ func TestListProjects_ReadDirError(t *testing.T) {
 	}
 }
 
+func TestSaveProject_NoLeftoverTempFiles(t *testing.T) {
+	tempDir := t.TempDir()
+	store := NewStore(tempDir)
+
+	proj := &co.Project{
+		Name:     "atomic-test",
+		RootPath: "/test/atomic",
+		Repositories: []co.Repository{
+			{Name: "repo1", Path: "/test/atomic/repo1", DefaultBranch: "main"},
+		},
+	}
+
+	if err := store.SaveProject(proj); err != nil {
+		t.Fatalf("save project: %v", err)
+	}
+
+	// Read the project directory and check for leftover temp files
+	projDir := filepath.Dir(store.ProjectPath("atomic-test"))
+	entries, err := os.ReadDir(projDir)
+	if err != nil {
+		t.Fatalf("read dir: %v", err)
+	}
+
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), ".tmp-") {
+			t.Errorf("leftover temp file found: %s", entry.Name())
+		}
+	}
+
+	// Also verify the project was saved correctly
+	loaded, err := store.LoadProject("atomic-test")
+	if err != nil {
+		t.Fatalf("load project: %v", err)
+	}
+	if loaded.Name != "atomic-test" {
+		t.Errorf("expected atomic-test, got %s", loaded.Name)
+	}
+}
+
 func TestIsSubpath_EdgeCases(t *testing.T) {
 	tests := []struct {
 		name   string
