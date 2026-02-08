@@ -1,133 +1,132 @@
+# ma
+
+JIRA-driven coding agent orchestrator for Mattermost development. Fetches a JIRA ticket, sets up a worktree workspace, and runs a coding agent on it.
+
+Built for Mattermost developers who want to automate JIRA ticket implementation using AI coding agents. Under the hood, `ma` uses the [`co`](#co) workspace engine to manage git worktrees.
+
+```bash
+ma MM-12345              # fetch ticket, create workspace, run agent
+ma MM-12345 --auto-pr    # same, but agent also creates the PR
+```
+
+**Requires:** Go 1.21+, [Claude Code](https://docs.anthropic.com/en/docs/claude-code) (or another supported agent), JIRA API token ([generate one here](https://id.atlassian.com/manage-profile/security/api-tokens))
+
+## Quick Start
+
+1. Install:
+
+```bash
+go install github.com/christopher/co/cmd/ma@latest
+```
+
+2. Configure (`~/.config/ma/config.yaml`):
+
+```yaml
+jira_email: you@mattermost.com
+jira_api_token: your-token   # or set JIRA_API_TOKEN env var
+agent: claude-code            # default
+```
+
+3. Run:
+
+```bash
+ma MM-12345
+```
+
+This fetches the ticket from JIRA, creates a worktree workspace on a branch named `MM-12345-<slug>`, builds a prompt from the ticket context (summary, description, comments), and runs the agent. Repo-specific instructions come from `CLAUDE.md` in the repository.
+
+When the agent finishes, review the committed changes in the workspace directory. Push and create a PR manually, or use `--auto-pr` to have the agent do it. The session ID is saved so you can `--continue` or go `--interactive` later.
+
+## Usage
+
+```
+ma <ticket-id> [flags]    Run an agent on a JIRA ticket
+ma list                   List active workspaces
+ma cleanup <id>           Remove a workspace
+ma sync                   Sync workspaces
+```
+
+### Flags
+
+| Flag | Description |
+|------|-------------|
+| `--auto-pr` | Agent creates a PR when done |
+| `--continue` | Resume previous session; pass new instructions as a second argument (e.g. `ma MM-12345 --continue "Use OAuth2"`) |
+| `--interactive` | Open an interactive Claude Code session in the workspace for real-time collaboration |
+| `--agent <name>` | Override default agent (e.g. `claude-code`, `cursor`) |
+| `--project <id>` | Project template to use (default: `default`) |
+| `--dry-run` | Fetch ticket and build prompt without running anything |
+
+## Configuration
+
+Config file: `~/.config/ma/config.yaml` (see Quick Start for format). `JIRA_API_TOKEN` env var overrides the config file value.
+
+Storage directory is determined by the workspace manager configuration.
+
+---
+
 # co
 
-Git workspace manager for multi-repo projects. Creates isolated worktrees so your root repos stay clean on main/master while you work on feature branches. Built for developers whose features span multiple repositories.
+Git workspace manager for multi-repo projects. Creates isolated worktree-based workspaces so your root repos stay clean while you work on feature branches.
 
 ## Quick Start
 
 ```bash
-# Install
 go install github.com/christopher/co/cmd/co@latest
-co install  # set up shell integration (enables auto-cd)
-# restart your shell, or: source ~/.co/co.bash (or co.zsh)
+co install   # shell integration (enables auto-cd)
 
-# Initialize a project from a directory containing multiple repos
 cd ~/projects/my-platform
 co init
-
-# Create a workspace (creates worktrees in all repos)
 co workspace create my-feature
-
-# Navigate between workspaces
 co cd my-feature
-co root          # back to project root
-
-# Check status
-co status
-
-# Clean up when done
+# ... work ...
 co workspace delete my-feature
 ```
 
 ## Concepts
 
-**Project** -- A directory containing one or more Git repositories. `co init` scans for repos and registers the project.
+**Project** -- A directory with one or more git repos. `co init` scans for repos and registers the project. Config stored at `~/.co/projects/<name>/project.yaml`.
 
-**Workspace** -- A set of Git worktrees, one per repo in the project, all on a matching feature branch (`co/<workspace>`). Lets you have multiple features active without switching branches in your root repos.
+**Workspace** -- A set of git worktrees (one per repo) on a matching branch (`co/<workspace>`). Stored at `~/.co/workspaces/<project>/<workspace>/`.
 
 ## Commands
 
-### `co init [name]`
-
-Initialize a project from the current directory. Defaults to directory name. Re-running updates the repo list.
-
-### `co workspace create <name>`
-
-Create a new workspace with worktrees in all project repos. With shell integration, automatically cd's into the workspace.
-
-If a branch named `co/<name>` already exists locally or on the remote, it is checked out instead of creating a new one.
-
-| Flag | Description |
-|------|-------------|
-| `--from <workspace>` | Branch from an existing workspace instead of the default branch |
-| `--base <branch>` | Use a specific branch as the base |
-
-The workspace is created even if some repos fail (partial failure is reported as a warning).
-
-### `co workspace delete [name]`
-
-Delete a workspace and its worktrees/branches. Refuses to delete workspaces with uncommitted changes unless `--force` is used. Defaults to current workspace. Aliases: `rm`, `remove`.
-
-| Flag | Description |
-|------|-------------|
-| `--force` | Delete even if repos have uncommitted changes |
-
-Workspaces with sub-workspaces must have their children deleted first.
-
-### `co workspace list`
-
-List all workspaces.
-
-### `co status [workspace]`
-
-Show project or workspace status. Pass a workspace name for detailed per-repo info.
-
-### `co cd [workspace]`
-
-Navigate to a workspace directory. Without arguments, goes to the current workspace root. Requires shell integration.
-
-### `co root`
-
-Navigate to the project root directory. Requires shell integration.
-
-### `co copy [workspace]`
-
-Copy files specified by `copy_path` from root repos to workspace worktrees. Defaults to current workspace.
-
-### `co install`
-
-Install shell integration (bash, zsh, fish). Enables directory-changing commands like `co cd` and `co root`.
-
-### `co completion [bash|zsh|fish|powershell]`
-
-Generate shell completion scripts.
+| Command | Description |
+|---------|-------------|
+| `co init [name]` | Initialize a project from the current directory |
+| `co workspace create <name>` | Create worktrees in all project repos (`--from <workspace>` to branch from another workspace, `--base <branch>` for a specific base) |
+| `co workspace delete [name]` | Delete workspace and its worktrees (`--force` for uncommitted changes) |
+| `co workspace list` | List all workspaces |
+| `co status [workspace]` | Show project or workspace status |
+| `co cd [workspace]` | Navigate to a workspace directory |
+| `co root` | Navigate to the project root |
+| `co copy [workspace]` | Copy `copy_path` files from root repos to workspace |
+| `co install` | Install shell integration (bash, zsh, fish) |
+| `co completion <shell>` | Generate shell completion scripts |
 
 ## Project Configuration
 
-Project configuration (`~/.co/projects/{name}/project.yaml`):
+`~/.co/projects/<name>/project.yaml`:
 
 ```yaml
+version: "1"
 name: my-platform
-description: Platform services          # optional
 root_path: /home/user/projects/my-platform
-copy_path: shared/config.yaml           # optional: path to copy to workspaces
-post_create_hooks:                       # optional: run after workspace creation
+copy_path: shared/config.yaml              # optional: files to copy to workspaces
+post_create_hooks:                          # optional: run after workspace creation
   - make setup
-  - npm install
 repositories:
   - name: api
     path: /home/user/projects/my-platform/api
     default_branch: main
-  - name: web
-    path: /home/user/projects/my-platform/web
-    default_branch: main
 ```
-
-## Common Workflows
-
-### Sub-workspaces (branching from a branch)
-
-```bash
-co workspace create auth-redesign
-co workspace create auth-tests --from auth-redesign
-# auth-tests branches from auth-redesign's branch, not main
-```
-
-## Environment Variables
 
 Set `CO_HOME` to override the default config directory (`~/.co/`).
 
-## Building from Source
+## Building
 
 ```bash
-go build ./cmd/co
+go build ./cmd/ma    # build ma
+go build ./cmd/co    # build co
+go test ./...        # run all tests
 ```
