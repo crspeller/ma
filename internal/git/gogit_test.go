@@ -484,6 +484,89 @@ func TestGoGitRepository_CreateBranch_WithBaseBranch(t *testing.T) {
 	}
 }
 
+func TestGoGitRepository_Fetch(t *testing.T) {
+	// Create a "remote" repo
+	remoteDir := setupTestRepo(t)
+
+	// Clone from the remote
+	parentDir := t.TempDir()
+	cloneDir := filepath.Join(parentDir, "clone")
+	runGitCmd(t, parentDir, "clone", remoteDir, cloneDir)
+	runGitCmd(t, cloneDir, "config", "user.email", "test@example.com")
+	runGitCmd(t, cloneDir, "config", "user.name", "Test User")
+
+	opener := NewGoGitOpener()
+	ctx := context.Background()
+
+	repo, err := opener.Open(ctx, cloneDir)
+	if err != nil {
+		t.Fatalf("open clone: %v", err)
+	}
+
+	// Fetch should succeed on a repo with a remote
+	err = repo.(*GoGitRepository).Fetch(ctx)
+	if err != nil {
+		t.Fatalf("fetch failed: %v", err)
+	}
+}
+
+func TestGoGitRepository_Fetch_NoRemote(t *testing.T) {
+	// Local repo with no remote — fetch should not error
+	repoPath := setupTestRepo(t)
+
+	opener := NewGoGitOpener()
+	ctx := context.Background()
+
+	repo, err := opener.Open(ctx, repoPath)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+
+	err = repo.(*GoGitRepository).Fetch(ctx)
+	if err != nil {
+		t.Fatalf("fetch on no-remote repo should not error, got: %v", err)
+	}
+}
+
+func TestGoGitRepository_DefaultBranch_RemoteFallback(t *testing.T) {
+	// Create a "remote" repo with main branch
+	remoteDir := setupTestRepo(t)
+
+	// Clone from the remote
+	parentDir := t.TempDir()
+	cloneDir := filepath.Join(parentDir, "clone")
+	runGitCmd(t, parentDir, "clone", remoteDir, cloneDir)
+	runGitCmd(t, cloneDir, "config", "user.email", "test@example.com")
+	runGitCmd(t, cloneDir, "config", "user.name", "Test User")
+
+	// Get the default branch name from the remote
+	defaultBranch := strings.TrimSpace(runGitCmd(t, remoteDir, "rev-parse", "--abbrev-ref", "HEAD"))
+
+	// Delete the symbolic ref and the local default branch to force remote fallback
+	runGitCmd(t, cloneDir, "checkout", "--detach", "HEAD")
+	// Remove symbolic-ref for origin/HEAD
+	runGitCmd(t, cloneDir, "remote", "set-head", "origin", "--delete")
+	// Delete local default branch
+	runGitCmd(t, cloneDir, "branch", "-d", defaultBranch)
+
+	opener := NewGoGitOpener()
+	ctx := context.Background()
+
+	repo, err := opener.Open(ctx, cloneDir)
+	if err != nil {
+		t.Fatalf("open clone: %v", err)
+	}
+
+	branch, err := repo.DefaultBranch(ctx)
+	if err != nil {
+		t.Fatalf("default branch: %v", err)
+	}
+
+	if branch != defaultBranch {
+		t.Errorf("expected %q from remote fallback, got %q", defaultBranch, branch)
+	}
+}
+
 func TestGoGitRepository_RemoteBranchExists(t *testing.T) {
 	// Create a "remote" repo
 	remoteDir := setupTestRepo(t)

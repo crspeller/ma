@@ -34,6 +34,9 @@ type Repository interface {
 	BranchExists(ctx context.Context, name string) (bool, error)
 	RemoteBranchExists(ctx context.Context, name string) (bool, error)
 
+	// Remote
+	Fetch(ctx context.Context) error
+
 	// Info
 	DefaultBranch(ctx context.Context) (string, error)
 	Head(ctx context.Context) (string, error) // returns current commit hash

@@ -124,6 +124,11 @@ func (c *Coordinator) CreateWorkspace(ctx context.Context, proj *co.Project, nam
 
 		worktreePath := filepath.Join(workspacePath, repo.Name)
 
+		// Fetch latest remote state before branch detection
+		if opts.FromWorkspace == "" && opts.BaseBranch == "" {
+			repoObj.Fetch(ctx) // best-effort, errors ignored
+		}
+
 		// Determine the base for this worktree
 		wtBaseBranch := ""
 		if parentWorkspace != "" {
@@ -142,6 +147,10 @@ func (c *Coordinator) CreateWorkspace(ctx context.Context, proj *co.Project, nam
 				createBranch = false
 			} else if remoteExists, err := repoObj.RemoteBranchExists(ctx, branchName); err == nil && remoteExists {
 				wtBaseBranch = "origin/" + branchName
+			} else if exists, err := repoObj.BranchExists(ctx, name); err == nil && exists {
+				wtBaseBranch = name
+			} else if remoteExists, err := repoObj.RemoteBranchExists(ctx, name); err == nil && remoteExists {
+				wtBaseBranch = "origin/" + name
 			}
 		}
 

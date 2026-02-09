@@ -102,6 +102,10 @@ func (m *mockRepository) RemoteBranchExists(ctx context.Context, name string) (b
 	return exists, nil
 }
 
+func (m *mockRepository) Fetch(ctx context.Context) error {
+	return nil
+}
+
 func (m *mockRepository) DefaultBranch(ctx context.Context) (string, error) {
 	if m.defaultBranchErr != nil {
 		return "", m.defaultBranchErr
@@ -1633,6 +1637,127 @@ func TestGetWorkspaceStatus_BranchMissing(t *testing.T) {
 	}
 	if status.RepoStatuses[0].Status != "branch missing" {
 		t.Errorf("expected status 'branch missing', got %q", status.RepoStatuses[0].Status)
+	}
+}
+
+func TestCreateWorkspace_ExistingLocalUnprefixedBranch(t *testing.T) {
+	ctx := context.Background()
+	store := newMockStore()
+	opener := newMockOpener()
+
+	repo1 := newMockRepository("/root/repo1", "main", "abc123")
+	// Local unprefixed branch "feature-1" exists (no co/ prefix)
+	repo1.branches["feature-1"] = struct{}{}
+	opener.addRepo(repo1)
+
+	proj := &co.Project{
+		Name:     "test-proj",
+		RootPath: "/root",
+		Repositories: []co.Repository{
+			{Name: "repo1", Path: "/root/repo1", DefaultBranch: "main"},
+		},
+	}
+	store.projects["test-proj"] = proj
+
+	coord := New(store, opener)
+
+	_, err := coord.CreateWorkspace(ctx, proj, "feature-1", CreateWorkspaceOptions{})
+	if err != nil {
+		t.Fatalf("CreateWorkspace failed: %v", err)
+	}
+
+	workspacePath := store.WorkspacesPath(proj.Name)
+	repo1Path := filepath.Join(workspacePath, "feature-1", "repo1")
+
+	opts, ok := repo1.createWorktreeOpts[repo1Path]
+	if !ok {
+		t.Fatalf("expected worktree options for repo1 path %s", repo1Path)
+	}
+	if !opts.CreateBranch {
+		t.Error("expected CreateBranch to be true (creating co/feature-1 based on feature-1)")
+	}
+	if opts.BaseBranch != "feature-1" {
+		t.Errorf("expected base branch 'feature-1', got %q", opts.BaseBranch)
+	}
+}
+
+func TestCreateWorkspace_ExistingRemoteUnprefixedBranch(t *testing.T) {
+	ctx := context.Background()
+	store := newMockStore()
+	opener := newMockOpener()
+
+	repo1 := newMockRepository("/root/repo1", "main", "abc123")
+	// Remote unprefixed branch "feature-1" exists
+	repo1.remoteBranches["feature-1"] = struct{}{}
+	opener.addRepo(repo1)
+
+	proj := &co.Project{
+		Name:     "test-proj",
+		RootPath: "/root",
+		Repositories: []co.Repository{
+			{Name: "repo1", Path: "/root/repo1", DefaultBranch: "main"},
+		},
+	}
+	store.projects["test-proj"] = proj
+
+	coord := New(store, opener)
+
+	_, err := coord.CreateWorkspace(ctx, proj, "feature-1", CreateWorkspaceOptions{})
+	if err != nil {
+		t.Fatalf("CreateWorkspace failed: %v", err)
+	}
+
+	workspacePath := store.WorkspacesPath(proj.Name)
+	repo1Path := filepath.Join(workspacePath, "feature-1", "repo1")
+
+	opts, ok := repo1.createWorktreeOpts[repo1Path]
+	if !ok {
+		t.Fatalf("expected worktree options for repo1 path %s", repo1Path)
+	}
+	if !opts.CreateBranch {
+		t.Error("expected CreateBranch to be true (creating co/feature-1 based on origin/feature-1)")
+	}
+	if opts.BaseBranch != "origin/feature-1" {
+		t.Errorf("expected base branch 'origin/feature-1', got %q", opts.BaseBranch)
+	}
+}
+
+func TestCreateWorkspace_PrefixedTakesPriorityOverUnprefixed(t *testing.T) {
+	ctx := context.Background()
+	store := newMockStore()
+	opener := newMockOpener()
+
+	repo1 := newMockRepository("/root/repo1", "main", "abc123")
+	// Both co/feature-1 (local) and feature-1 (local) exist
+	repo1.branches["co/feature-1"] = struct{}{}
+	repo1.branches["feature-1"] = struct{}{}
+	opener.addRepo(repo1)
+
+	proj := &co.Project{
+		Name:     "test-proj",
+		RootPath: "/root",
+		Repositories: []co.Repository{
+			{Name: "repo1", Path: "/root/repo1", DefaultBranch: "main"},
+		},
+	}
+	store.projects["test-proj"] = proj
+
+	coord := New(store, opener)
+
+	_, err := coord.CreateWorkspace(ctx, proj, "feature-1", CreateWorkspaceOptions{})
+	if err != nil {
+		t.Fatalf("CreateWorkspace failed: %v", err)
+	}
+
+	workspacePath := store.WorkspacesPath(proj.Name)
+	repo1Path := filepath.Join(workspacePath, "feature-1", "repo1")
+
+	opts, ok := repo1.createWorktreeOpts[repo1Path]
+	if !ok {
+		t.Fatalf("expected worktree options for repo1 path %s", repo1Path)
+	}
+	if opts.CreateBranch {
+		t.Error("expected CreateBranch to be false when local co/feature-1 exists (prefixed takes priority)")
 	}
 }
 

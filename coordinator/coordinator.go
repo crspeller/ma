@@ -24,6 +24,7 @@ type GitRepository interface {
 	DeleteBranch(ctx context.Context, name string, force bool) error
 	BranchExists(ctx context.Context, name string) (bool, error)
 	RemoteBranchExists(ctx context.Context, name string) (bool, error)
+	Fetch(ctx context.Context) error
 	DefaultBranch(ctx context.Context) (string, error)
 	Head(ctx context.Context) (string, error)
 	IsDirty(ctx context.Context) (bool, error)

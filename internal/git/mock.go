@@ -110,6 +110,10 @@ func (m *MockRepository) AddRemoteBranch(name, hash string) {
 	m.remoteBranches[name] = hash
 }
 
+func (m *MockRepository) Fetch(ctx context.Context) error {
+	return nil
+}
+
 func (m *MockRepository) DefaultBranch(ctx context.Context) (string, error) {
 	return m.defaultBranch, nil
 }

@@ -175,6 +175,15 @@ func (r *GoGitRepository) RemoteBranchExists(ctx context.Context, name string) (
 	return true, nil
 }
 
+func (r *GoGitRepository) Fetch(ctx context.Context) error {
+	_, err := r.runGit(ctx, "fetch", "--quiet")
+	if err != nil {
+		// Non-fatal: repo may have no remote
+		return nil
+	}
+	return nil
+}
+
 func (r *GoGitRepository) DefaultBranch(ctx context.Context) (string, error) {
 	// Try to get the default branch from remote
 	output, err := r.runGit(ctx, "symbolic-ref", "refs/remotes/origin/HEAD")
@@ -182,13 +191,12 @@ func (r *GoGitRepository) DefaultBranch(ctx context.Context) (string, error) {
 		branch := strings.TrimPrefix(output, "refs/remotes/origin/")
 		return branch, nil
 	}
-	// Fallback: check for common default branches
+	// Fallback: check for common default branches (local then remote)
 	for _, branch := range []string{"main", "master"} {
-		exists, err := r.BranchExists(ctx, branch)
-		if err != nil {
-			continue
+		if exists, err := r.BranchExists(ctx, branch); err == nil && exists {
+			return branch, nil
 		}
-		if exists {
+		if exists, err := r.RemoteBranchExists(ctx, branch); err == nil && exists {
 			return branch, nil
 		}
 	}
