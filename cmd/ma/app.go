@@ -56,6 +56,9 @@ func (a *App) RunTicket(ctx context.Context, opts RunTicketOptions) error {
 	}
 
 	// Create workspace
+	if a.Workspace == nil {
+		return fmt.Errorf("no project found in current directory; run 'co init' first")
+	}
 	branchName := buildBranchName(tk.ID, tk.Summary)
 	ws, err := a.Workspace.Create(ctx, workspace.CreateOptions{
 		ID:         tk.ID,
@@ -85,6 +88,9 @@ func (a *App) RunTicket(ctx context.Context, opts RunTicketOptions) error {
 }
 
 func (a *App) continueTicket(ctx context.Context, opts RunTicketOptions) error {
+	if a.Workspace == nil {
+		return fmt.Errorf("no project found in current directory; run 'co init' first")
+	}
 	ws, err := a.Workspace.Get(opts.TicketID)
 	if err != nil {
 		return fmt.Errorf("get workspace: %w", err)
@@ -105,6 +111,9 @@ func (a *App) continueTicket(ctx context.Context, opts RunTicketOptions) error {
 }
 
 func (a *App) interactiveTicket(ctx context.Context, opts RunTicketOptions) error {
+	if a.Workspace == nil {
+		return fmt.Errorf("no project found in current directory; run 'co init' first")
+	}
 	ws, err := a.Workspace.Get(opts.TicketID)
 	if err != nil {
 		return fmt.Errorf("get workspace: %w", err)
@@ -115,14 +124,23 @@ func (a *App) interactiveTicket(ctx context.Context, opts RunTicketOptions) erro
 }
 
 func (a *App) ListWorkspaces() ([]*workspace.Workspace, error) {
+	if a.Workspace == nil {
+		return nil, fmt.Errorf("no project found in current directory; run 'co init' first")
+	}
 	return a.Workspace.List()
 }
 
 func (a *App) CleanupWorkspace(id string) error {
+	if a.Workspace == nil {
+		return fmt.Errorf("no project found in current directory; run 'co init' first")
+	}
 	return a.Workspace.Cleanup(id)
 }
 
 func (a *App) SyncWorkspaces(ctx context.Context) error {
+	if a.Workspace == nil {
+		return fmt.Errorf("no project found in current directory; run 'co init' first")
+	}
 	return a.Workspace.Sync(ctx)
 }
 

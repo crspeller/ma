@@ -11,6 +11,7 @@ import (
 type Config struct {
 	JIRAEmail    string `yaml:"jira_email"`
 	JIRAAPIToken string `yaml:"jira_api_token"`
+	JIRABaseURL  string `yaml:"jira_base_url"`
 	Agent        string `yaml:"agent"`
 }
 
@@ -25,6 +26,9 @@ func Load() (*Config, error) {
 func LoadFrom(path string) (*Config, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
+		if os.IsNotExist(err) {
+			return defaults(), nil
+		}
 		return nil, fmt.Errorf("read config: %w", err)
 	}
 
@@ -37,9 +41,24 @@ func LoadFrom(path string) (*Config, error) {
 		cfg.Agent = "claude-code"
 	}
 
+	if cfg.JIRABaseURL == "" {
+		cfg.JIRABaseURL = "https://mattermost.atlassian.net"
+	}
+
 	if v := os.Getenv("JIRA_API_TOKEN"); v != "" {
 		cfg.JIRAAPIToken = v
 	}
 
 	return &cfg, nil
+}
+
+func defaults() *Config {
+	cfg := &Config{
+		Agent:       "claude-code",
+		JIRABaseURL: "https://mattermost.atlassian.net",
+	}
+	if v := os.Getenv("JIRA_API_TOKEN"); v != "" {
+		cfg.JIRAAPIToken = v
+	}
+	return cfg
 }

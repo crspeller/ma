@@ -83,9 +83,15 @@ func TestLoadFrom_EmptyFile(t *testing.T) {
 
 func TestLoadFrom_FileNotFound(t *testing.T) {
 	t.Setenv("JIRA_API_TOKEN", "")
-	_, err := LoadFrom("/nonexistent/path/config.yaml")
-	if err == nil {
-		t.Fatal("expected error for nonexistent file")
+	cfg, err := LoadFrom("/nonexistent/path/config.yaml")
+	if err != nil {
+		t.Fatalf("expected defaults for nonexistent file, got error: %v", err)
+	}
+	if cfg.Agent != "claude-code" {
+		t.Errorf("expected default agent 'claude-code', got %q", cfg.Agent)
+	}
+	if cfg.JIRABaseURL != "https://mattermost.atlassian.net" {
+		t.Errorf("expected default jira_base_url, got %q", cfg.JIRABaseURL)
 	}
 }
 
@@ -207,10 +213,14 @@ func TestLoad_NoConfigFile(t *testing.T) {
 	// Point HOME to an empty directory
 	fakeHome := t.TempDir()
 	t.Setenv("HOME", fakeHome)
+	t.Setenv("JIRA_API_TOKEN", "")
 
-	_, err := Load()
-	if err == nil {
-		t.Fatal("expected error when config file does not exist")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("expected defaults when config file does not exist, got error: %v", err)
+	}
+	if cfg.Agent != "claude-code" {
+		t.Errorf("expected default agent 'claude-code', got %q", cfg.Agent)
 	}
 }
 

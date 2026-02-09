@@ -32,15 +32,9 @@ func init() {
 func runCopy(cmd *cobra.Command, args []string) error {
 	ctx := context.Background()
 
-	// Find project from current directory
-	cwd, err := os.Getwd()
+	proj, err := getProject(ctx)
 	if err != nil {
-		return fmt.Errorf("get working directory: %w", err)
-	}
-
-	proj, err := coord.GetProject(ctx, cwd)
-	if err != nil {
-		return fmt.Errorf("find project: %w", err)
+		return err
 	}
 
 	// Determine workspace name from args or current directory
@@ -48,7 +42,7 @@ func runCopy(cmd *cobra.Command, args []string) error {
 	if len(args) > 0 {
 		workspaceName = args[0]
 	} else {
-		// Try to detect current workspace
+		cwd, _ := os.Getwd()
 		_, name, _ := coord.GetCurrentWorkspace(ctx, cwd)
 		workspaceName = name
 	}

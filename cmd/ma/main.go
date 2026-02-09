@@ -1,9 +1,17 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 
+	"github.com/christopher/co/agent"
+	"github.com/christopher/co/config"
+	"github.com/christopher/co/coordinator"
+	"github.com/christopher/co/internal/git"
+	"github.com/christopher/co/internal/storage"
+	"github.com/christopher/co/ticket"
+	"github.com/christopher/co/workspace"
 	"github.com/spf13/cobra"
 )
 
@@ -15,7 +23,36 @@ func main() {
 }
 
 func run() error {
-	app := &App{}
+	cfg, err := config.Load()
+	if err != nil {
+		return fmt.Errorf("load config: %w", err)
+	}
+
+	app := &App{
+		Config: cfg,
+		Fetcher: &ticket.JIRAFetcher{
+			BaseURL:  cfg.JIRABaseURL,
+			Email:    cfg.JIRAEmail,
+			APIToken: cfg.JIRAAPIToken,
+		},
+		Runner: &agent.ClaudeCodeRunner{},
+	}
+
+	// Try to find a co project from the current directory for workspace management.
+	store, err := storage.DefaultStore()
+	if err == nil {
+		opener := coordinator.NewGitOpenerAdapter(git.NewGoGitOpener())
+		coord := coordinator.New(store, opener)
+
+		cwd, err := os.Getwd()
+		if err == nil {
+			proj, err := coord.GetProject(context.Background(), cwd)
+			if err == nil {
+				app.Workspace = workspace.NewCoordinatorManager(coord, proj)
+			}
+		}
+	}
+
 	return newRootCmd(app).Execute()
 }
 
@@ -24,7 +61,7 @@ func newRootCmd(app *App) *cobra.Command {
 		autoPR      bool
 		cont        bool
 		interactive bool
-		agent       string
+		agentFlag   string
 		project     string
 		dryRun      bool
 	)
@@ -39,7 +76,7 @@ func newRootCmd(app *App) *cobra.Command {
 			opts := RunTicketOptions{
 				TicketID:    args[0],
 				Project:     project,
-				Agent:       agent,
+				Agent:       agentFlag,
 				AutoPR:      autoPR,
 				Continue:    cont,
 				DryRun:      dryRun,
@@ -55,7 +92,7 @@ func newRootCmd(app *App) *cobra.Command {
 	rootCmd.Flags().BoolVar(&autoPR, "auto-pr", false, "create PR automatically")
 	rootCmd.Flags().BoolVar(&cont, "continue", false, "resume previous session")
 	rootCmd.Flags().BoolVar(&interactive, "interactive", false, "drop into interactive mode")
-	rootCmd.Flags().StringVar(&agent, "agent", "", "override default agent")
+	rootCmd.Flags().StringVar(&agentFlag, "agent", "", "override default agent")
 	rootCmd.Flags().StringVar(&project, "project", "default", "project template")
 	rootCmd.Flags().BoolVar(&dryRun, "dry-run", false, "show what would be done")
 
