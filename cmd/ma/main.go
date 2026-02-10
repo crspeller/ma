@@ -38,22 +38,36 @@ func run() error {
 		Runner: &agent.ClaudeCodeRunner{},
 	}
 
-	// Try to find a co project from the current directory for workspace management.
-	store, err := storage.DefaultStore()
-	if err == nil {
-		opener := coordinator.NewGitOpenerAdapter(git.NewGoGitOpener())
-		coord := coordinator.New(store, opener)
+	return newRootCmd(app).Execute()
+}
 
-		cwd, err := os.Getwd()
+// resolveWorkspace sets up app.Workspace from --project flag or cwd detection.
+func resolveWorkspace(app *App, projectFlag string) {
+	store, err := storage.DefaultStore()
+	if err != nil {
+		return
+	}
+	opener := coordinator.NewGitOpenerAdapter(git.NewGoGitOpener())
+	coord := coordinator.New(store, opener)
+
+	// If --project flag given, load that project directly
+	if projectFlag != "" {
+		proj, err := coord.Store.LoadProject(projectFlag)
 		if err == nil {
-			proj, err := coord.GetProject(context.Background(), cwd)
-			if err == nil {
-				app.Workspace = workspace.NewCoordinatorManager(coord, proj)
-			}
+			app.Workspace = workspace.NewCoordinatorManager(coord, proj)
 		}
+		return
 	}
 
-	return newRootCmd(app).Execute()
+	// Otherwise try to detect from cwd
+	cwd, err := os.Getwd()
+	if err != nil {
+		return
+	}
+	proj, err := coord.GetProject(context.Background(), cwd)
+	if err == nil {
+		app.Workspace = workspace.NewCoordinatorManager(coord, proj)
+	}
 }
 
 func newRootCmd(app *App) *cobra.Command {
@@ -74,6 +88,7 @@ func newRootCmd(app *App) *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			resolveWorkspace(app, project)
 			if skipPermissions {
 				if r, ok := app.Runner.(*agent.ClaudeCodeRunner); ok {
 					r.SkipPermissions = true
