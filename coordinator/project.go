@@ -81,6 +81,7 @@ func (c *Coordinator) InitProject(ctx context.Context, name, rootPath string) (*
 		proj.CopyPaths = existing.CopyPaths
 		proj.Description = existing.Description
 		proj.PostCreateHooks = existing.PostCreateHooks
+		proj.PostDeleteHooks = existing.PostDeleteHooks
 	}
 
 	// Save project

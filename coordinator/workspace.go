@@ -234,9 +234,10 @@ func (c *Coordinator) CreateWorkspace(ctx context.Context, proj *co.Project, nam
 
 // DeleteWorkspaceResult contains the result of workspace deletion.
 type DeleteWorkspaceResult struct {
-	FailedWorktrees  []string // repos where worktree removal failed
-	FailedBranches   []string // repos where branch deletion failed
-	FailedDirRemoval bool     // true if workspace directory removal failed
+	FailedWorktrees  []string     // repos where worktree removal failed
+	FailedBranches   []string     // repos where branch deletion failed
+	FailedDirRemoval bool         // true if workspace directory removal failed
+	HookResults      []HookResult // results of post-delete hooks
 }
 
 // DeleteWorkspace removes a workspace's worktrees and branches.
@@ -292,6 +293,25 @@ func (c *Coordinator) DeleteWorkspace(ctx context.Context, proj *co.Project, nam
 	}
 
 	result := &DeleteWorkspaceResult{}
+
+	// Run post-delete hooks (before cleanup, while workspace still exists)
+	hookEnv := append(os.Environ(),
+		"CO_WORKSPACE_NAME="+name,
+		"CO_WORKSPACE_PATH="+workspace.Path,
+		"CO_PROJECT_NAME="+proj.Name,
+		"CO_PROJECT_ROOT="+proj.RootPath,
+	)
+	for _, hookCmd := range proj.PostDeleteHooks {
+		cmd := exec.CommandContext(ctx, "sh", "-c", hookCmd)
+		cmd.Dir = workspace.Path
+		cmd.Env = hookEnv
+		output, err := cmd.CombinedOutput()
+		result.HookResults = append(result.HookResults, HookResult{
+			Command: hookCmd,
+			Output:  string(output),
+			Error:   err,
+		})
+	}
 
 	// Remove worktrees and branches
 	for repoName, state := range workspace.RepoStates {

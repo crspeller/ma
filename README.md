@@ -118,7 +118,9 @@ copy_paths:                                # optional: multiple files to copy to
   - server/config.override.mk
 post_create_hooks:                          # optional: run after workspace creation
   - make setup
-  - workspace-setup.sh                     # scripts at project root are auto-copied to workspace
+  - mm-ws-setup                             # Go binary hook (install via go install ./cmd/mm-ws-setup)
+post_delete_hooks:                          # optional: run before workspace cleanup
+  - mm-ws-setup --cleanup
 repositories:
   - name: api
     path: /home/user/projects/my-platform/api
@@ -129,12 +131,15 @@ Files listed in `copy_path`/`copy_paths` are automatically copied during workspa
 
 Post-create hooks run with environment variables: `CO_WORKSPACE_NAME`, `CO_WORKSPACE_PATH`, `CO_PROJECT_NAME`, `CO_PROJECT_ROOT`. If a hook command matches a file at the project root, it is auto-copied to the workspace before execution.
 
+Post-delete hooks run before workspace cleanup (while the workspace still exists) with the same environment variables.
+
 Set `CO_HOME` to override the default config directory (`~/.co/`).
 
 ## Building
 
 ```bash
-go build ./cmd/ma    # build ma
-go build ./cmd/co    # build co
-go test ./...        # run all tests
+go build ./cmd/ma           # build ma
+go build ./cmd/co           # build co
+go build ./cmd/mm-ws-setup  # build mm-ws-setup (Mattermost workspace hook)
+go test ./...               # run all tests
 ```

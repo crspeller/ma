@@ -9,6 +9,7 @@ type Project struct {
 	CopyPath        string       `yaml:"copy_path,omitempty"`         // Path to copy to all workspaces
 	CopyPaths       []string     `yaml:"copy_paths,omitempty"`        // Multiple paths to copy to all workspaces
 	PostCreateHooks []string     `yaml:"post_create_hooks,omitempty"` // Commands to run after workspace creation
+	PostDeleteHooks []string     `yaml:"post_delete_hooks,omitempty"` // Commands to run before workspace deletion
 	Workspaces      []Workspace  `yaml:"workspaces,omitempty"`
 }
 

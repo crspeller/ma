@@ -12,6 +12,7 @@ Two CLIs in one module: `ma` orchestrates JIRA tickets through coding agents, `c
 ```
 cmd/ma/          ma CLI entry point + App orchestrator
 cmd/co/          co CLI entry point
+cmd/mm-ws-setup/ Mattermost workspace setup hook (ports, config, docker/DB)
 agent/           Runner interface, ClaudeCodeRunner (wraps claude CLI)
 ticket/          Fetcher interface, JIRAFetcher (REST API v3, ADF parsing)
 prompt/          Build() — markdown prompt from ticket context
@@ -40,6 +41,8 @@ The `App` struct in `cmd/ma/app.go` wires config, fetcher, runner, and workspace
 ## Workspace features
 - **copy_paths**: Projects support `copy_path` (single) and `copy_paths` (list) for files to copy from root repos to workspaces. Both can be set and are merged. Files are auto-copied during workspace creation and can be re-copied with `co copy`.
 - **Post-create hooks**: Commands in `post_create_hooks` run after workspace creation with env vars: `CO_WORKSPACE_NAME`, `CO_WORKSPACE_PATH`, `CO_PROJECT_NAME`, `CO_PROJECT_ROOT`. Hook scripts found at the project root are auto-copied to the workspace before execution.
+- **Post-delete hooks**: Commands in `post_delete_hooks` run before workspace cleanup (while the workspace still exists) with the same env vars as create hooks.
+- **mm-ws-setup**: Go binary (`cmd/mm-ws-setup/`) used as a `co` post-create hook for Mattermost workspaces. Allocates unique ports (file-locked), patches `config.json` before docker, ensures docker containers, and clones the template DB. With `--cleanup`, drops the workspace database (used as a post-delete hook). Safety checks prevent dropping protected or non-workspace databases.
 
 ## Testing
 - `git.MockOpener` for git layer unit tests

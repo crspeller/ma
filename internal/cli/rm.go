@@ -54,8 +54,16 @@ func runRm(cmd *cobra.Command, args []string) error {
 	// Delete workspace using coordinator
 	result, err := coord.DeleteWorkspace(ctx, proj, workspaceName, forceDelete)
 
-	// Print warnings from result even if there was an error
+	// Print hook output and warnings from result even if there was an error
 	if result != nil {
+		for _, hr := range result.HookResults {
+			if hr.Output != "" {
+				fmt.Print(hr.Output)
+			}
+			if hr.Error != nil {
+				fmt.Fprintf(os.Stderr, "Hook failed: %s: %v\n", hr.Command, hr.Error)
+			}
+		}
 		for _, repoName := range result.FailedWorktrees {
 			fmt.Fprintf(os.Stderr, "Warning: could not remove worktree for %s\n", repoName)
 		}
