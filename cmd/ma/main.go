@@ -197,10 +197,15 @@ automatically.`,
 	rootCmd.Flags().StringVar(&agentFlag, "agent", "", "override default agent")
 	rootCmd.Flags().BoolVar(&dryRun, "dry-run", false, "show what would be done")
 	rootCmd.Flags().StringVar(&sandboxImage, "sandbox-image", "", "override sandbox container image")
-	rootCmd.Flags().StringVar(&outputFormat, "output", "text", "output format: text or json")
+	rootCmd.PersistentFlags().StringVar(&outputFormat, "output", "text", "output format: text or json")
 
 	// Resolve workspace for all subcommands that need it
 	rootCmd.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
+		// Validate --output flag
+		if outputFormat != "text" && outputFormat != "json" {
+			return fmt.Errorf("invalid output format %q: must be \"text\" or \"json\"", outputFormat)
+		}
+
 		switch cmd.Name() {
 		case "init", "version":
 			return nil

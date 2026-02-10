@@ -384,6 +384,9 @@ func (a *App) CleanupWorkspace(id string) error {
 	if a.Workspace == nil {
 		return fmt.Errorf("no project found in current directory; run 'co init' first")
 	}
+	if _, err := a.Workspace.Get(id); err != nil {
+		return fmt.Errorf("workspace %q not found; run the ticket first", id)
+	}
 	return a.Workspace.Cleanup(id)
 }
 
@@ -410,7 +413,7 @@ func (a *App) ShowStatus(ctx context.Context, ticketID string) error {
 
 	ws, err := a.Workspace.Get(ticketID)
 	if err != nil {
-		return fmt.Errorf("workspace %q not found", ticketID)
+		return fmt.Errorf("workspace %q not found; run the ticket first", ticketID)
 	}
 
 	fmt.Printf("Ticket:    %s\n", ticketID)
@@ -448,7 +451,7 @@ func (a *App) ShowDiff(ctx context.Context, ticketID string, statOnly bool) erro
 
 	ws, err := a.Workspace.Get(ticketID)
 	if err != nil {
-		return fmt.Errorf("workspace %q not found", ticketID)
+		return fmt.Errorf("workspace %q not found; run the ticket first", ticketID)
 	}
 
 	repos, _ := listRepoDirs(ws.Path)

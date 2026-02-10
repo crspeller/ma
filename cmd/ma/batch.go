@@ -16,6 +16,7 @@ type BatchOptions struct {
 	TicketIDs    []string
 	Parallel     int
 	Headless     bool
+	DryRun       bool
 	SandboxImage string
 	Project      string
 }
@@ -37,6 +38,7 @@ func newBatchCmd(app *App) *cobra.Command {
 	var (
 		parallel     int
 		headless     bool
+		dryRun       bool
 		sandboxImage string
 		project      string
 	)
@@ -52,6 +54,7 @@ func newBatchCmd(app *App) *cobra.Command {
 				TicketIDs:    args,
 				Parallel:     parallel,
 				Headless:     headless,
+				DryRun:       dryRun,
 				SandboxImage: sandboxImage,
 				Project:      project,
 			})
@@ -60,6 +63,7 @@ func newBatchCmd(app *App) *cobra.Command {
 
 	cmd.Flags().IntVar(&parallel, "parallel", 1, "max concurrent tickets")
 	cmd.Flags().BoolVar(&headless, "headless", false, "CI/CD mode")
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "show what would be done for each ticket")
 	cmd.Flags().StringVar(&sandboxImage, "sandbox-image", "", "override sandbox image")
 	cmd.Flags().StringVar(&project, "project", "", "project name")
 
@@ -123,6 +127,15 @@ func (a *App) runSingleTicket(ctx context.Context, ticketID string, batchOpts Ba
 		Fetcher:   a.Fetcher,
 		Runner:    a.Runner,
 		Workspace: a.Workspace, // shared workspace manager (nil in production until resolved)
+	}
+
+	// Dry run — just fetch the ticket, don't create workspace or run agent
+	if batchOpts.DryRun {
+		tk, err := ticketApp.Fetcher.Fetch(ctx, ticketID)
+		if err != nil {
+			return &RunResult{TicketID: ticketID, Error: fmt.Sprintf("fetch ticket: %v", err)}
+		}
+		return &RunResult{TicketID: ticketID, BranchName: buildBranchName(tk.ID, tk.Summary), Success: true}
 	}
 
 	if ticketApp.Workspace == nil {
