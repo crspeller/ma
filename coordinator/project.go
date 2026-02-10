@@ -78,6 +78,7 @@ func (c *Coordinator) InitProject(ctx context.Context, name, rootPath string) (*
 	if isUpdate {
 		proj.Workspaces = existing.Workspaces
 		proj.CopyPath = existing.CopyPath
+		proj.CopyPaths = existing.CopyPaths
 		proj.Description = existing.Description
 		proj.PostCreateHooks = existing.PostCreateHooks
 	}

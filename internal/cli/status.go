@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strings"
 
 	co "github.com/christopher/co"
 	"github.com/spf13/cobra"
@@ -63,6 +64,9 @@ func showProjectStatus(ctx context.Context, proj *co.Project) error {
 	fmt.Printf("Root path: %s\n", status.Project.RootPath)
 	if status.Project.CopyPath != "" {
 		fmt.Printf("Copy path: %s\n", status.Project.CopyPath)
+	}
+	if len(status.Project.CopyPaths) > 0 {
+		fmt.Printf("Copy paths: %s\n", strings.Join(status.Project.CopyPaths, ", "))
 	}
 	fmt.Println()
 

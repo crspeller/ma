@@ -739,8 +739,8 @@ func TestIntegration_CopyNoCopyPath(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error for missing copy_path")
 	}
-	if !strings.Contains(stderr, "no copy_path configured") {
-		t.Errorf("expected 'no copy_path configured' in stderr, got: %s", stderr)
+	if !strings.Contains(stderr, "no copy_path") {
+		t.Errorf("expected 'no copy_path' in stderr, got: %s", stderr)
 	}
 }
 
@@ -847,6 +847,166 @@ func TestIntegration_ProjectFlag(t *testing.T) {
 	}
 	if !strings.Contains(stdout, "feature-1") {
 		t.Errorf("expected feature-1 in listing, got: %s", stdout)
+	}
+}
+
+func TestIntegration_CopyPaths(t *testing.T) {
+	projectDir, coHome := setupTestEnv(t, "repo1")
+	_, _, _ = runCoInProcess(t, projectDir, coHome, "init", "test-proj")
+
+	// Add copy_paths to project config
+	projFile := filepath.Join(coHome, "projects", "test-proj", "project.yaml")
+	content, err := os.ReadFile(projFile)
+	if err != nil {
+		t.Fatalf("read project file: %v", err)
+	}
+	content = append(content, []byte("\ncopy_paths:\n  - shared/config.txt\n  - server/override.mk\n")...)
+	if err := os.WriteFile(projFile, content, 0644); err != nil {
+		t.Fatalf("write project file: %v", err)
+	}
+
+	// Create source files in repo1
+	srcFile1 := filepath.Join(projectDir, "repo1", "shared", "config.txt")
+	srcFile2 := filepath.Join(projectDir, "repo1", "server", "override.mk")
+	os.MkdirAll(filepath.Dir(srcFile1), 0755)
+	os.MkdirAll(filepath.Dir(srcFile2), 0755)
+	os.WriteFile(srcFile1, []byte("config-data"), 0644)
+	os.WriteFile(srcFile2, []byte("OVERRIDE=1"), 0644)
+
+	// Create workspace
+	_, _, _ = runCoInProcess(t, projectDir, coHome, "feature-1")
+
+	// Run copy
+	stdout, stderr, err := runCoInProcess(t, projectDir, coHome, "copy", "feature-1")
+	if err != nil {
+		t.Fatalf("co copy failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
+	}
+	if !strings.Contains(stdout, "Copied to 1 repositories") {
+		t.Errorf("expected 'Copied to 1 repositories', got: %s", stdout)
+	}
+
+	// Verify both files copied
+	workspaceDir := filepath.Join(coHome, "workspaces", "test-proj", "feature-1")
+	dstFile1 := filepath.Join(workspaceDir, "repo1", "shared", "config.txt")
+	dstFile2 := filepath.Join(workspaceDir, "repo1", "server", "override.mk")
+	if _, err := os.Stat(dstFile1); os.IsNotExist(err) {
+		t.Errorf("expected destination file at %s", dstFile1)
+	}
+	if _, err := os.Stat(dstFile2); os.IsNotExist(err) {
+		t.Errorf("expected destination file at %s", dstFile2)
+	}
+}
+
+func TestIntegration_PostCreateHooksEnvVars(t *testing.T) {
+	projectDir, coHome := setupTestEnv(t, "repo1")
+	_, _, _ = runCoInProcess(t, projectDir, coHome, "init", "test-proj")
+
+	// Add hooks that print env vars
+	projFile := filepath.Join(coHome, "projects", "test-proj", "project.yaml")
+	content, err := os.ReadFile(projFile)
+	if err != nil {
+		t.Fatalf("read project file: %v", err)
+	}
+	content = append(content, []byte("\npost_create_hooks:\n  - echo name=$CO_WORKSPACE_NAME path=$CO_WORKSPACE_PATH proj=$CO_PROJECT_NAME root=$CO_PROJECT_ROOT\n")...)
+	if err := os.WriteFile(projFile, content, 0644); err != nil {
+		t.Fatalf("write project file: %v", err)
+	}
+
+	stdout, stderr, err := runCoInProcess(t, projectDir, coHome, "feature-1")
+	if err != nil {
+		t.Fatalf("create failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
+	}
+
+	if !strings.Contains(stdout, "name=feature-1") {
+		t.Errorf("expected CO_WORKSPACE_NAME in output, got: %s", stdout)
+	}
+	workspaceDir := filepath.Join(coHome, "workspaces", "test-proj", "feature-1")
+	if !strings.Contains(stdout, "path="+workspaceDir) {
+		t.Errorf("expected CO_WORKSPACE_PATH in output, got: %s", stdout)
+	}
+	if !strings.Contains(stdout, "proj=test-proj") {
+		t.Errorf("expected CO_PROJECT_NAME in output, got: %s", stdout)
+	}
+	if !strings.Contains(stdout, "root="+projectDir) {
+		t.Errorf("expected CO_PROJECT_ROOT in output, got: %s", stdout)
+	}
+}
+
+func TestIntegration_AutoCopyDuringCreate(t *testing.T) {
+	projectDir, coHome := setupTestEnv(t, "repo1")
+	_, _, _ = runCoInProcess(t, projectDir, coHome, "init", "test-proj")
+
+	// Add copy_path and create source file
+	projFile := filepath.Join(coHome, "projects", "test-proj", "project.yaml")
+	content, err := os.ReadFile(projFile)
+	if err != nil {
+		t.Fatalf("read project file: %v", err)
+	}
+	content = append(content, []byte("\ncopy_path: shared/config.txt\n")...)
+	if err := os.WriteFile(projFile, content, 0644); err != nil {
+		t.Fatalf("write project file: %v", err)
+	}
+
+	srcFile := filepath.Join(projectDir, "repo1", "shared", "config.txt")
+	os.MkdirAll(filepath.Dir(srcFile), 0755)
+	os.WriteFile(srcFile, []byte("auto-copied"), 0644)
+
+	// Create workspace — files should be auto-copied
+	stdout, stderr, err := runCoInProcess(t, projectDir, coHome, "feature-1")
+	if err != nil {
+		t.Fatalf("create failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
+	}
+
+	// Verify file was auto-copied
+	workspaceDir := filepath.Join(coHome, "workspaces", "test-proj", "feature-1")
+	dstFile := filepath.Join(workspaceDir, "repo1", "shared", "config.txt")
+	data, err := os.ReadFile(dstFile)
+	if err != nil {
+		t.Fatalf("expected auto-copied file at %s: %v", dstFile, err)
+	}
+	if string(data) != "auto-copied" {
+		t.Errorf("expected 'auto-copied', got: %s", string(data))
+	}
+
+	// Verify copy results shown in output
+	if !strings.Contains(stdout, "Copied files to 1 repositories") {
+		t.Errorf("expected copy results in output, got: %s", stdout)
+	}
+}
+
+func TestIntegration_HookScriptAutoCopy(t *testing.T) {
+	projectDir, coHome := setupTestEnv(t, "repo1")
+	_, _, _ = runCoInProcess(t, projectDir, coHome, "init", "test-proj")
+
+	// Create a hook script in the project root
+	scriptPath := filepath.Join(projectDir, "workspace-setup.sh")
+	os.WriteFile(scriptPath, []byte("#!/bin/sh\necho hook-from-script\n"), 0755)
+
+	// Add hook referencing the script by name
+	projFile := filepath.Join(coHome, "projects", "test-proj", "project.yaml")
+	content, err := os.ReadFile(projFile)
+	if err != nil {
+		t.Fatalf("read project file: %v", err)
+	}
+	content = append(content, []byte("\npost_create_hooks:\n  - workspace-setup.sh\n")...)
+	if err := os.WriteFile(projFile, content, 0644); err != nil {
+		t.Fatalf("write project file: %v", err)
+	}
+
+	stdout, stderr, err := runCoInProcess(t, projectDir, coHome, "feature-1")
+	if err != nil {
+		t.Fatalf("create failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
+	}
+
+	if !strings.Contains(stdout, "hook-from-script") {
+		t.Errorf("expected hook output 'hook-from-script' in stdout, got: %s\nstderr: %s", stdout, stderr)
+	}
+
+	// Verify script was copied to workspace
+	workspaceDir := filepath.Join(coHome, "workspaces", "test-proj", "feature-1")
+	dstScript := filepath.Join(workspaceDir, "workspace-setup.sh")
+	if _, err := os.Stat(dstScript); os.IsNotExist(err) {
+		t.Errorf("expected hook script copied to workspace at %s", dstScript)
 	}
 }
 

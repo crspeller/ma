@@ -20,10 +20,25 @@ type CopyResult struct {
 // ErrNoCopyPath indicates no copy_path is configured for the project.
 var ErrNoCopyPath = fmt.Errorf("no copy_path configured")
 
-// CopyWorkspaceFiles copies the project's copy_path from root repos to workspace worktrees.
+// effectiveCopyPaths returns the merged list of copy paths from CopyPath and CopyPaths.
+func effectiveCopyPaths(proj *co.Project) []string {
+	var paths []string
+	if proj.CopyPath != "" {
+		paths = append(paths, proj.CopyPath)
+	}
+	paths = append(paths, proj.CopyPaths...)
+	return paths
+}
+
+// HasCopyPaths reports whether the project has any copy paths configured.
+func HasCopyPaths(proj *co.Project) bool {
+	return len(effectiveCopyPaths(proj)) > 0
+}
+
+// CopyWorkspaceFiles copies the project's copy paths from root repos to workspace worktrees.
 func (c *Coordinator) CopyWorkspaceFiles(ctx context.Context, proj *co.Project, workspaceName string) (*CopyResult, error) {
-	// Check copy_path is configured
-	if proj.CopyPath == "" {
+	paths := effectiveCopyPaths(proj)
+	if len(paths) == 0 {
 		return nil, ErrNoCopyPath
 	}
 
@@ -43,7 +58,7 @@ func (c *Coordinator) CopyWorkspaceFiles(ctx context.Context, proj *co.Project, 
 		Errors: make(map[string]error),
 	}
 
-	// Copy files from each repo
+	// Copy files from each repo for each path
 	for _, repo := range proj.Repositories {
 		state, ok := workspace.RepoStates[repo.Name]
 		if !ok || state.Status != co.RepoStatusCreated {
@@ -51,40 +66,44 @@ func (c *Coordinator) CopyWorkspaceFiles(ctx context.Context, proj *co.Project, 
 			continue
 		}
 
-		srcPath := filepath.Join(repo.Path, proj.CopyPath)
-		dstPath := filepath.Join(state.WorktreePath, proj.CopyPath)
+		repoCopied := false
+		for _, copyPath := range paths {
+			srcPath := filepath.Join(repo.Path, copyPath)
+			dstPath := filepath.Join(state.WorktreePath, copyPath)
 
-		// Check if source exists
-		srcInfo, err := os.Stat(srcPath)
-		if err != nil {
-			if os.IsNotExist(err) {
-				result.Skipped++
+			srcInfo, err := os.Stat(srcPath)
+			if err != nil {
+				if os.IsNotExist(err) {
+					continue
+				}
+				result.Errors[repo.Name+":"+copyPath] = fmt.Errorf("stat source: %w", err)
 				continue
 			}
-			result.Errors[repo.Name] = fmt.Errorf("stat source: %w", err)
-			continue
-		}
 
-		// Create destination directory
-		if err := os.MkdirAll(filepath.Dir(dstPath), 0755); err != nil {
-			result.Errors[repo.Name] = fmt.Errorf("create directory: %w", err)
-			continue
-		}
-
-		// Copy file or directory
-		if srcInfo.IsDir() {
-			if err := copyDir(srcPath, dstPath); err != nil {
-				result.Errors[repo.Name] = fmt.Errorf("copy directory: %w", err)
+			if err := os.MkdirAll(filepath.Dir(dstPath), 0755); err != nil {
+				result.Errors[repo.Name+":"+copyPath] = fmt.Errorf("create directory: %w", err)
 				continue
 			}
-		} else {
-			if err := copyFile(srcPath, dstPath); err != nil {
-				result.Errors[repo.Name] = fmt.Errorf("copy file: %w", err)
-				continue
+
+			if srcInfo.IsDir() {
+				if err := copyDir(srcPath, dstPath); err != nil {
+					result.Errors[repo.Name+":"+copyPath] = fmt.Errorf("copy directory: %w", err)
+					continue
+				}
+			} else {
+				if err := copyFile(srcPath, dstPath); err != nil {
+					result.Errors[repo.Name+":"+copyPath] = fmt.Errorf("copy file: %w", err)
+					continue
+				}
 			}
+			repoCopied = true
 		}
 
-		result.Copied++
+		if repoCopied {
+			result.Copied++
+		} else if len(result.Errors) == 0 {
+			result.Skipped++
+		}
 	}
 
 	return result, nil

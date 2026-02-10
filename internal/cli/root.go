@@ -139,6 +139,19 @@ func runRoot(cmd *cobra.Command, args []string) error {
 		fmt.Printf("Warning: failed to create worktrees for: %v\n", result.FailedRepos)
 	}
 
+	if cr := result.CopyResult; cr != nil {
+		if cr.Copied > 0 || len(cr.Errors) > 0 {
+			fmt.Printf("Copied files to %d repositories", cr.Copied)
+			if cr.Skipped > 0 {
+				fmt.Printf(", skipped %d", cr.Skipped)
+			}
+			fmt.Println()
+		}
+		for path, copyErr := range cr.Errors {
+			fmt.Fprintf(os.Stderr, "Copy warning: %s: %v\n", path, copyErr)
+		}
+	}
+
 	for _, hr := range result.HookResults {
 		if hr.Error != nil {
 			fmt.Fprintf(os.Stderr, "Hook failed: %s: %v\n", hr.Command, hr.Error)

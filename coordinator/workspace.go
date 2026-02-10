@@ -29,6 +29,7 @@ type CreateWorkspaceOptions struct {
 type CreateWorkspaceResult struct {
 	Workspace   *co.Workspace
 	FailedRepos []string
+	CopyResult  *CopyResult
 	HookResults []HookResult
 }
 
@@ -187,11 +188,34 @@ func (c *Coordinator) CreateWorkspace(ctx context.Context, proj *co.Project, nam
 		return nil, fmt.Errorf("save project: %w", err)
 	}
 
+	// Auto-copy files if any copy paths are configured
+	var copyResult *CopyResult
+	if HasCopyPaths(proj) {
+		copyResult, _ = c.CopyWorkspaceFiles(ctx, proj, name)
+	}
+
 	// Run post-create hooks
+	hookEnv := append(os.Environ(),
+		"CO_WORKSPACE_NAME="+name,
+		"CO_WORKSPACE_PATH="+workspace.Path,
+		"CO_PROJECT_NAME="+proj.Name,
+		"CO_PROJECT_ROOT="+proj.RootPath,
+	)
 	var hookResults []HookResult
 	for _, hookCmd := range proj.PostCreateHooks {
-		cmd := exec.CommandContext(ctx, "sh", "-c", hookCmd)
+		// Auto-copy hook scripts from project root to workspace
+		runCmd := hookCmd
+		srcScript := filepath.Join(proj.RootPath, hookCmd)
+		if info, err := os.Stat(srcScript); err == nil && !info.IsDir() {
+			dstScript := filepath.Join(workspace.Path, hookCmd)
+			os.MkdirAll(filepath.Dir(dstScript), 0755)
+			copyFile(srcScript, dstScript)
+			runCmd = "./" + hookCmd
+		}
+
+		cmd := exec.CommandContext(ctx, "sh", "-c", runCmd)
 		cmd.Dir = workspace.Path
+		cmd.Env = hookEnv
 		output, err := cmd.CombinedOutput()
 		hookResults = append(hookResults, HookResult{
 			Command: hookCmd,
@@ -203,6 +227,7 @@ func (c *Coordinator) CreateWorkspace(ctx context.Context, proj *co.Project, nam
 	return &CreateWorkspaceResult{
 		Workspace:   &proj.Workspaces[len(proj.Workspaces)-1],
 		FailedRepos: failedRepos,
+		CopyResult:  copyResult,
 		HookResults: hookResults,
 	}, nil
 }

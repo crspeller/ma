@@ -37,6 +37,10 @@ The `App` struct in `cmd/ma/app.go` wires config, fetcher, runner, and workspace
 - `workspace.Manager` — `Create()`, `Get()`, `List()`, `Cleanup()`, `UpdateMetadata()`, `Sync()` (impls: DefaultManager, CoordinatorManager)
 - `coordinator.Coordinator` uses consumer-owned interfaces (`GitRepository`, `GitOpener`, `Store`) for DI
 
+## Workspace features
+- **copy_paths**: Projects support `copy_path` (single) and `copy_paths` (list) for files to copy from root repos to workspaces. Both can be set and are merged. Files are auto-copied during workspace creation and can be re-copied with `co copy`.
+- **Post-create hooks**: Commands in `post_create_hooks` run after workspace creation with env vars: `CO_WORKSPACE_NAME`, `CO_WORKSPACE_PATH`, `CO_PROJECT_NAME`, `CO_PROJECT_ROOT`. Hook scripts found at the project root are auto-copied to the workspace before execution.
+
 ## Testing
 - `git.MockOpener` for git layer unit tests
 - Mock implementations in `coordinator_test.go` for library tests

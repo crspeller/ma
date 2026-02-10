@@ -112,14 +112,22 @@ co workspace delete my-feature
 version: "1"
 name: my-platform
 root_path: /home/user/projects/my-platform
-copy_path: shared/config.yaml              # optional: files to copy to workspaces
+copy_path: shared/config.yaml              # optional: single file to copy to workspaces
+copy_paths:                                # optional: multiple files to copy to workspaces
+  - server/config/config.json
+  - server/config.override.mk
 post_create_hooks:                          # optional: run after workspace creation
   - make setup
+  - workspace-setup.sh                     # scripts at project root are auto-copied to workspace
 repositories:
   - name: api
     path: /home/user/projects/my-platform/api
     default_branch: main
 ```
+
+Files listed in `copy_path`/`copy_paths` are automatically copied during workspace creation and can be re-copied with `co copy`. Both fields can be set and are merged.
+
+Post-create hooks run with environment variables: `CO_WORKSPACE_NAME`, `CO_WORKSPACE_PATH`, `CO_PROJECT_NAME`, `CO_PROJECT_ROOT`. If a hook command matches a file at the project root, it is auto-copied to the workspace before execution.
 
 Set `CO_HOME` to override the default config directory (`~/.co/`).
 
