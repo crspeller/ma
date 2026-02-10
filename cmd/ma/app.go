@@ -23,6 +23,7 @@ type App struct {
 	Fetcher        ticket.Fetcher
 	Runner         agent.Runner // nil in production (built per-run); set in tests
 	Workspace      workspace.Manager
+	ProjectName    string // set by resolveWorkspace
 	ProjectRoot    string // set by resolveWorkspace
 	ContainerImage string // from template or config, overridable by CLI flag
 	Quiet          bool   // suppress progress output

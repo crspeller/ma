@@ -2,8 +2,8 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
-	"log/slog"
 	"os"
 
 	"github.com/christopher/co/config"
@@ -18,7 +18,7 @@ import (
 func main() {
 	if err := run(); err != nil {
 		code := exitCodeFor(err)
-		slog.Error("fatal", "error", err)
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(code)
 	}
 }
@@ -74,6 +74,7 @@ func resolveWorkspace(ctx context.Context, app *App, projectFlag string, ticketI
 		proj, err := coord.Store.LoadProject(projectFlag)
 		if err == nil {
 			app.Workspace = workspace.NewCoordinatorManager(coord, proj)
+			app.ProjectName = proj.Name
 			app.ProjectRoot = proj.RootPath
 		}
 		return nil
@@ -85,6 +86,7 @@ func resolveWorkspace(ctx context.Context, app *App, projectFlag string, ticketI
 		proj, err := coord.GetProject(ctx, cwd)
 		if err == nil {
 			app.Workspace = workspace.NewCoordinatorManager(coord, proj)
+			app.ProjectName = proj.Name
 			app.ProjectRoot = proj.RootPath
 			return nil
 		}
@@ -100,6 +102,7 @@ func resolveWorkspace(ctx context.Context, app *App, projectFlag string, ticketI
 			proj, err := coord.Store.LoadProject(projectName)
 			if err == nil {
 				app.Workspace = workspace.NewCoordinatorManager(coord, proj)
+				app.ProjectName = proj.Name
 				app.ProjectRoot = proj.RootPath
 			}
 		}
@@ -217,7 +220,7 @@ automatically.`,
 		return resolveWorkspace(cmd.Context(), app, project, ticketID)
 	}
 
-	rootCmd.AddCommand(newListCmd(app))
+	rootCmd.AddCommand(newListCmd(app, &outputFormat))
 	rootCmd.AddCommand(newCleanupCmd(app))
 	rootCmd.AddCommand(newSyncCmd(app))
 	rootCmd.AddCommand(newStatusCmd(app))
@@ -232,52 +235,82 @@ automatically.`,
 	return rootCmd
 }
 
-func newListCmd(app *App) *cobra.Command {
+func newListCmd(app *App, outputFormat *string) *cobra.Command {
 	return &cobra.Command{
 		Use:           "list",
 		Short:         "List workspaces",
-		Long:          "List all active workspaces managed by ma, showing workspace ID, path, and branch.",
+		Long:          "List all active workspaces managed by ma, showing workspace name, project, path, and branch.",
 		Example:       "  ma list",
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			// If we have a project context, list its workspaces.
+			type listEntry struct {
+				Name    string `json:"name"`
+				Project string `json:"project"`
+				Path    string `json:"path"`
+				Branch  string `json:"branch"`
+			}
+
+			var entries []listEntry
+
 			if app.Workspace != nil {
+				// Single project context
 				workspaces, err := app.ListWorkspaces()
 				if err != nil {
 					return err
 				}
 				for _, ws := range workspaces {
-					fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\t%s\n", ws.ID, ws.Path, ws.BranchName)
+					entries = append(entries, listEntry{
+						Name:    ws.ID,
+						Project: app.ProjectName,
+						Path:    ws.Path,
+						Branch:  ws.BranchName,
+					})
 				}
-				return nil
+			} else {
+				// No project context — list across all projects
+				store, err := storage.DefaultStore()
+				if err != nil {
+					return fmt.Errorf("open store: %w", err)
+				}
+				names, err := store.ListProjects()
+				if err != nil {
+					return err
+				}
+				opener := coordinator.NewGitOpenerAdapter(git.NewGoGitOpener())
+				coord := coordinator.New(store, opener)
+				for _, name := range names {
+					proj, err := store.LoadProject(name)
+					if err != nil {
+						continue
+					}
+					for _, ws := range coord.ListWorkspaces(proj) {
+						branch := ""
+						for _, rs := range ws.RepoStates {
+							if rs.BranchName != "" {
+								branch = rs.BranchName
+								break
+							}
+						}
+						entries = append(entries, listEntry{
+							Name:    ws.Name,
+							Project: name,
+							Path:    ws.Path,
+							Branch:  branch,
+						})
+					}
+				}
 			}
 
-			// No project context — list workspaces across all projects.
-			store, err := storage.DefaultStore()
-			if err != nil {
-				return fmt.Errorf("open store: %w", err)
-			}
-			names, err := store.ListProjects()
-			if err != nil {
-				return err
-			}
-			opener := coordinator.NewGitOpenerAdapter(git.NewGoGitOpener())
-			coord := coordinator.New(store, opener)
-			for _, name := range names {
-				proj, err := store.LoadProject(name)
-				if err != nil {
-					continue
+			if *outputFormat == "json" {
+				if entries == nil {
+					entries = []listEntry{}
 				}
-				for _, ws := range coord.ListWorkspaces(proj) {
-					branch := ""
-					for _, rs := range ws.RepoStates {
-						if rs.BranchName != "" {
-							branch = rs.BranchName
-							break
-						}
-					}
-					fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\t%s\n", ws.Name, ws.Path, branch)
+				data, _ := json.MarshalIndent(entries, "", "  ")
+				fmt.Fprintln(cmd.OutOrStdout(), string(data))
+			} else {
+				for _, e := range entries {
+					fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\t%s\t%s\n", e.Name, e.Project, e.Path, e.Branch)
 				}
 			}
 			return nil
