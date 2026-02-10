@@ -567,6 +567,48 @@ func TestGoGitRepository_DefaultBranch_RemoteFallback(t *testing.T) {
 	}
 }
 
+func TestGoGitRepository_DefaultBranch_RemoteBeforeLocal(t *testing.T) {
+	// When symbolic-ref is missing, remote branches should be checked before local.
+	// If remote has "main" but local only has "master", result should be "main".
+	remoteDir := setupTestRepo(t)
+
+	// Determine the remote's default branch name
+	defaultBranch := strings.TrimSpace(runGitCmd(t, remoteDir, "rev-parse", "--abbrev-ref", "HEAD"))
+
+	// Clone
+	parentDir := t.TempDir()
+	cloneDir := filepath.Join(parentDir, "clone")
+	runGitCmd(t, parentDir, "clone", remoteDir, cloneDir)
+	runGitCmd(t, cloneDir, "config", "user.email", "test@example.com")
+	runGitCmd(t, cloneDir, "config", "user.name", "Test User")
+
+	// Remove symbolic-ref so we hit the fallback path
+	runGitCmd(t, cloneDir, "remote", "set-head", "origin", "--delete")
+
+	// Detach HEAD, delete local default branch, create local "master" instead
+	runGitCmd(t, cloneDir, "checkout", "--detach", "HEAD")
+	runGitCmd(t, cloneDir, "branch", "-d", defaultBranch)
+	runGitCmd(t, cloneDir, "branch", "master") // local-only master
+
+	opener := NewGoGitOpener()
+	ctx := context.Background()
+
+	repo, err := opener.Open(ctx, cloneDir)
+	if err != nil {
+		t.Fatalf("open clone: %v", err)
+	}
+
+	branch, err := repo.DefaultBranch(ctx)
+	if err != nil {
+		t.Fatalf("default branch: %v", err)
+	}
+
+	// Remote "main" should be preferred over local "master"
+	if branch != defaultBranch {
+		t.Errorf("expected %q (from remote), got %q", defaultBranch, branch)
+	}
+}
+
 func TestGoGitRepository_RemoteBranchExists(t *testing.T) {
 	// Create a "remote" repo
 	remoteDir := setupTestRepo(t)

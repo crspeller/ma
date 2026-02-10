@@ -138,6 +138,12 @@ func (c *Coordinator) CreateWorkspace(ctx context.Context, proj *co.Project, nam
 		}
 		if wtBaseBranch == "" {
 			wtBaseBranch = repo.DefaultBranch
+			// Prefer remote tracking branch for a more up-to-date base
+			if opts.FromWorkspace == "" && opts.BaseBranch == "" {
+				if exists, _ := repoObj.RemoteBranchExists(ctx, repo.DefaultBranch); exists {
+					wtBaseBranch = "origin/" + repo.DefaultBranch
+				}
+			}
 		}
 
 		// Branch detection: only when not using --from or --base

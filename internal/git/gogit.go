@@ -191,12 +191,14 @@ func (r *GoGitRepository) DefaultBranch(ctx context.Context) (string, error) {
 		branch := strings.TrimPrefix(output, "refs/remotes/origin/")
 		return branch, nil
 	}
-	// Fallback: check for common default branches (local then remote)
+	// Fallback: check remote first (source of truth), then local
 	for _, branch := range []string{"main", "master"} {
-		if exists, err := r.BranchExists(ctx, branch); err == nil && exists {
+		if exists, err := r.RemoteBranchExists(ctx, branch); err == nil && exists {
 			return branch, nil
 		}
-		if exists, err := r.RemoteBranchExists(ctx, branch); err == nil && exists {
+	}
+	for _, branch := range []string{"main", "master"} {
+		if exists, err := r.BranchExists(ctx, branch); err == nil && exists {
 			return branch, nil
 		}
 	}

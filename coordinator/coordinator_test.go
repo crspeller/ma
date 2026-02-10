@@ -1761,6 +1761,81 @@ func TestCreateWorkspace_PrefixedTakesPriorityOverUnprefixed(t *testing.T) {
 	}
 }
 
+func TestCreateWorkspace_PrefersRemoteDefaultBranch(t *testing.T) {
+	ctx := context.Background()
+	store := newMockStore()
+	opener := newMockOpener()
+
+	repo1 := newMockRepository("/root/repo1", "main", "abc123")
+	// Remote has the default branch
+	repo1.remoteBranches["main"] = struct{}{}
+	opener.addRepo(repo1)
+
+	proj := &co.Project{
+		Name:     "test-proj",
+		RootPath: "/root",
+		Repositories: []co.Repository{
+			{Name: "repo1", Path: "/root/repo1", DefaultBranch: "main"},
+		},
+	}
+	store.projects["test-proj"] = proj
+
+	coord := New(store, opener)
+
+	_, err := coord.CreateWorkspace(ctx, proj, "feature-1", CreateWorkspaceOptions{})
+	if err != nil {
+		t.Fatalf("CreateWorkspace failed: %v", err)
+	}
+
+	workspacePath := store.WorkspacesPath(proj.Name)
+	repo1Path := filepath.Join(workspacePath, "feature-1", "repo1")
+
+	opts, ok := repo1.createWorktreeOpts[repo1Path]
+	if !ok {
+		t.Fatalf("expected worktree options for repo1 path %s", repo1Path)
+	}
+	if opts.BaseBranch != "origin/main" {
+		t.Errorf("expected base branch 'origin/main', got %q", opts.BaseBranch)
+	}
+}
+
+func TestCreateWorkspace_FallsBackToLocalDefaultBranch(t *testing.T) {
+	ctx := context.Background()
+	store := newMockStore()
+	opener := newMockOpener()
+
+	repo1 := newMockRepository("/root/repo1", "main", "abc123")
+	// No remote branches — local only
+	opener.addRepo(repo1)
+
+	proj := &co.Project{
+		Name:     "test-proj",
+		RootPath: "/root",
+		Repositories: []co.Repository{
+			{Name: "repo1", Path: "/root/repo1", DefaultBranch: "main"},
+		},
+	}
+	store.projects["test-proj"] = proj
+
+	coord := New(store, opener)
+
+	_, err := coord.CreateWorkspace(ctx, proj, "feature-1", CreateWorkspaceOptions{})
+	if err != nil {
+		t.Fatalf("CreateWorkspace failed: %v", err)
+	}
+
+	workspacePath := store.WorkspacesPath(proj.Name)
+	repo1Path := filepath.Join(workspacePath, "feature-1", "repo1")
+
+	opts, ok := repo1.createWorktreeOpts[repo1Path]
+	if !ok {
+		t.Fatalf("expected worktree options for repo1 path %s", repo1Path)
+	}
+	if opts.BaseBranch != "main" {
+		t.Errorf("expected base branch 'main' (local fallback), got %q", opts.BaseBranch)
+	}
+}
+
 func TestGetProjectStatus_OpenFailure(t *testing.T) {
 	ctx := context.Background()
 	store := newMockStore()
