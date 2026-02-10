@@ -112,11 +112,12 @@ func TestRootCmd_ContinueFlag(t *testing.T) {
 }
 
 func TestRootCmd_InteractiveFlag(t *testing.T) {
+	wsDir := t.TempDir()
 	app, _, runner, wsMgr := newTestApp()
 	// Pre-create workspace for interactive
 	wsMgr.workspaces["MM-400"] = &workspace.Workspace{
 		ID:       "MM-400",
-		Path:     "/tmp/workspaces/MM-400",
+		Path:     wsDir,
 		Metadata: workspace.Metadata{"session_id": "sess-int"},
 	}
 

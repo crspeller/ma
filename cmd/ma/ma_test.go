@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -695,6 +697,8 @@ func TestRunTicket_SessionIDSaved(t *testing.T) {
 }
 
 func TestRunTicket_Interactive(t *testing.T) {
+	wsDir := filepath.Join(t.TempDir(), "MM-1200")
+	os.MkdirAll(wsDir, 0755)
 	fetcher := newMockFetcher()
 	runner := newMockRunner()
 	wsMgr := newMockWorkspaceManager()
@@ -702,7 +706,7 @@ func TestRunTicket_Interactive(t *testing.T) {
 	// Pre-create workspace to simulate existing session
 	wsMgr.workspaces["MM-1200"] = &workspace.Workspace{
 		ID:         "MM-1200",
-		Path:       "/tmp/workspaces/MM-1200",
+		Path:       wsDir,
 		BranchName: "MM-1200-branch",
 		Metadata:   workspace.Metadata{"session_id": "sess-interactive"},
 	}

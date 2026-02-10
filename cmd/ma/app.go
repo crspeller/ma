@@ -359,6 +359,9 @@ func (a *App) interactiveTicket(ctx context.Context, opts RunTicketOptions) erro
 	// Try existing workspace first
 	ws, err := a.Workspace.Get(opts.TicketID)
 	if err == nil {
+		if _, statErr := os.Stat(ws.Path); os.IsNotExist(statErr) {
+			return fmt.Errorf("workspace %q not found; run the ticket first", opts.TicketID)
+		}
 		// Workspace exists — resume with session ID
 		runner := a.runner(ws.Path, opts.SandboxImage)
 		sessionID := ws.Metadata["session_id"]
