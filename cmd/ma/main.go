@@ -342,7 +342,32 @@ func newSyncCmd(app *App) *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return app.SyncWorkspaces(cmd.Context())
+			if app.Workspace != nil {
+				return app.SyncWorkspaces(cmd.Context())
+			}
+
+			// No project context — sync across all projects.
+			store, err := storage.DefaultStore()
+			if err != nil {
+				return fmt.Errorf("open store: %w", err)
+			}
+			names, err := store.ListProjects()
+			if err != nil {
+				return err
+			}
+			opener := coordinator.NewGitOpenerAdapter(git.NewGoGitOpener())
+			coord := coordinator.New(store, opener)
+			for _, name := range names {
+				proj, err := store.LoadProject(name)
+				if err != nil {
+					continue
+				}
+				mgr := workspace.NewCoordinatorManager(coord, proj)
+				if err := mgr.Sync(cmd.Context()); err != nil {
+					return fmt.Errorf("sync project %s: %w", name, err)
+				}
+			}
+			return nil
 		},
 	}
 }
