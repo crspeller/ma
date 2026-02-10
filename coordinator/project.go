@@ -79,6 +79,7 @@ func (c *Coordinator) InitProject(ctx context.Context, name, rootPath string) (*
 		proj.Workspaces = existing.Workspaces
 		proj.CopyPath = existing.CopyPath
 		proj.CopyPaths = existing.CopyPaths
+		proj.InjectFiles = existing.InjectFiles
 		proj.Description = existing.Description
 		proj.PostCreateHooks = existing.PostCreateHooks
 		proj.PostDeleteHooks = existing.PostDeleteHooks

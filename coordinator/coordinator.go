@@ -41,6 +41,7 @@ type GitOpener interface {
 type Store interface {
 	SaveProject(proj *co.Project) error
 	LoadProject(name string) (*co.Project, error)
+	ProjectExists(name string) bool
 	FindProjectByPath(path string) (*co.Project, error)
 	FindWorkspaceByPath(path string) (*co.Project, *co.Workspace, error)
 	ListProjects() ([]string, error)

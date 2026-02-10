@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -198,6 +199,11 @@ func (m *mockStore) LoadProject(name string) (*co.Project, error) {
 		return nil, co.ErrProjectNotFound
 	}
 	return proj, nil
+}
+
+func (m *mockStore) ProjectExists(name string) bool {
+	_, ok := m.projects[name]
+	return ok
 }
 
 func (m *mockStore) FindProjectByPath(path string) (*co.Project, error) {
@@ -1833,6 +1839,57 @@ func TestCreateWorkspace_FallsBackToLocalDefaultBranch(t *testing.T) {
 	}
 	if opts.BaseBranch != "main" {
 		t.Errorf("expected base branch 'main' (local fallback), got %q", opts.BaseBranch)
+	}
+}
+
+func TestCreateWorkspace_InjectFiles(t *testing.T) {
+	ctx := context.Background()
+	tmpDir := t.TempDir()
+
+	store := newMockStore()
+	store.workspacesPath = tmpDir
+	opener := newMockOpener()
+
+	repo1 := newMockRepository("/root/repo1", "main", "abc123")
+	opener.addRepo(repo1)
+
+	proj := &co.Project{
+		Name:     "test-proj",
+		RootPath: "/root",
+		Repositories: []co.Repository{
+			{Name: "repo1", Path: "/root/repo1", DefaultBranch: "main"},
+		},
+		InjectFiles: map[string]string{
+			"CLAUDE.md":        "# Test CLAUDE.md\nHello world\n",
+			"nested/README.md": "# Nested file\n",
+		},
+	}
+	store.projects["test-proj"] = proj
+
+	coord := New(store, opener)
+	result, err := coord.CreateWorkspace(ctx, proj, "inject-test", CreateWorkspaceOptions{})
+	if err != nil {
+		t.Fatalf("CreateWorkspace failed: %v", err)
+	}
+
+	wsPath := result.Workspace.Path
+
+	// Verify CLAUDE.md was written
+	data, err := os.ReadFile(filepath.Join(wsPath, "CLAUDE.md"))
+	if err != nil {
+		t.Fatalf("failed to read CLAUDE.md: %v", err)
+	}
+	if string(data) != "# Test CLAUDE.md\nHello world\n" {
+		t.Errorf("unexpected CLAUDE.md content: %q", string(data))
+	}
+
+	// Verify nested file was written
+	data, err = os.ReadFile(filepath.Join(wsPath, "nested", "README.md"))
+	if err != nil {
+		t.Fatalf("failed to read nested/README.md: %v", err)
+	}
+	if string(data) != "# Nested file\n" {
+		t.Errorf("unexpected nested/README.md content: %q", string(data))
 	}
 }
 

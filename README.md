@@ -33,7 +33,15 @@ agent: claude-code            # default
 ma MM-12345
 ```
 
-This fetches the ticket from JIRA, creates a worktree workspace on a branch named `MM-12345-<slug>`, builds a prompt from the ticket context (summary, description, comments), and runs the agent. Repo-specific instructions come from `CLAUDE.md` in the repository.
+For Mattermost tickets (`MM-*`), `ma` automatically clones the required repos (`mattermost`, `mattermost-plugin-agents`, `enterprise`) to `~/ma-mattermost/`, initializes a `co` project with hooks and copy paths, and proceeds to create a workspace and run the agent. No manual `co init` or project configuration needed.
+
+To use an existing checkout instead of `~/ma-mattermost/`, set `mattermost_root` in your config:
+
+```yaml
+mattermost_root: /home/you/mattermost-dev
+```
+
+This fetches the ticket from JIRA, creates a worktree workspace on a branch named `MM-12345-<slug>`, builds a prompt from the ticket context (summary, description, comments), and runs the agent. A `CLAUDE.md` with workspace-specific instructions is injected into each workspace automatically.
 
 When the agent finishes, review the committed changes in the workspace directory. Push and create a PR manually, or use `--auto-pr` to have the agent do it. The session ID is saved so you can `--continue` or go `--interactive` later.
 
@@ -54,7 +62,7 @@ ma sync                   Sync workspaces
 | `--continue` | Resume previous session; pass new instructions as a second argument (e.g. `ma MM-12345 --continue "Use OAuth2"`) |
 | `--interactive` | Open an interactive Claude Code session in the workspace for real-time collaboration |
 | `--agent <name>` | Override default agent (e.g. `claude-code`, `cursor`) |
-| `--project <id>` | Project template to use (default: `default`) |
+| `--project <name>` | Project name (default: auto-detect from cwd, then from ticket prefix) |
 | `--dry-run` | Fetch ticket and build prompt without running anything |
 
 ## Configuration
@@ -116,6 +124,10 @@ copy_path: shared/config.yaml              # optional: single file to copy to wo
 copy_paths:                                # optional: multiple files to copy to workspaces
   - server/config/config.json
   - server/config.override.mk
+inject_files:                              # optional: static files written to workspace root
+  CLAUDE.md: |
+    # Instructions for the coding agent
+    ...
 post_create_hooks:                          # optional: run after workspace creation
   - make setup
   - mm-ws-setup                             # Go binary hook (install via go install ./cmd/mm-ws-setup)
@@ -128,6 +140,8 @@ repositories:
 ```
 
 Files listed in `copy_path`/`copy_paths` are automatically copied during workspace creation and can be re-copied with `co copy`. Both fields can be set and are merged.
+
+Files in `inject_files` are written to the workspace root during creation. Use this for static files like `CLAUDE.md` that don't exist in any repo. Written after copy_paths and before post-create hooks.
 
 Post-create hooks run with environment variables: `CO_WORKSPACE_NAME`, `CO_WORKSPACE_PATH`, `CO_PROJECT_NAME`, `CO_PROJECT_ROOT`. If a hook command matches a file at the project root, it is auto-copied to the workspace before execution.
 

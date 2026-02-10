@@ -41,33 +41,54 @@ func run() error {
 	return newRootCmd(app).Execute()
 }
 
-// resolveWorkspace sets up app.Workspace from --project flag or cwd detection.
-func resolveWorkspace(app *App, projectFlag string) {
+// resolveWorkspace sets up app.Workspace from --project flag, cwd detection,
+// or auto-setup from ticket prefix. Skips if workspace is already set.
+func resolveWorkspace(ctx context.Context, app *App, projectFlag string, ticketID string) error {
+	if app.Workspace != nil {
+		return nil
+	}
+
 	store, err := storage.DefaultStore()
 	if err != nil {
-		return
+		return nil
 	}
 	opener := coordinator.NewGitOpenerAdapter(git.NewGoGitOpener())
 	coord := coordinator.New(store, opener)
 
-	// If --project flag given, load that project directly
+	// 1. If --project flag given, load that project directly
 	if projectFlag != "" {
 		proj, err := coord.Store.LoadProject(projectFlag)
 		if err == nil {
 			app.Workspace = workspace.NewCoordinatorManager(coord, proj)
 		}
-		return
+		return nil
 	}
 
-	// Otherwise try to detect from cwd
+	// 2. Try to detect from cwd
 	cwd, err := os.Getwd()
-	if err != nil {
-		return
-	}
-	proj, err := coord.GetProject(context.Background(), cwd)
 	if err == nil {
-		app.Workspace = workspace.NewCoordinatorManager(coord, proj)
+		proj, err := coord.GetProject(ctx, cwd)
+		if err == nil {
+			app.Workspace = workspace.NewCoordinatorManager(coord, proj)
+			return nil
+		}
 	}
+
+	// 3. Try auto-setup from ticket prefix
+	if ticketID != "" {
+		projectName, err := ensureDefaultProject(ctx, app.Config, ticketID, coord, gitClone)
+		if err != nil {
+			return fmt.Errorf("auto-setup: %w", err)
+		}
+		if projectName != "" {
+			proj, err := coord.Store.LoadProject(projectName)
+			if err == nil {
+				app.Workspace = workspace.NewCoordinatorManager(coord, proj)
+			}
+		}
+	}
+
+	return nil
 }
 
 func newRootCmd(app *App) *cobra.Command {
@@ -88,7 +109,9 @@ func newRootCmd(app *App) *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			resolveWorkspace(app, project)
+			if err := resolveWorkspace(cmd.Context(), app, project, args[0]); err != nil {
+				return err
+			}
 			if skipPermissions {
 				if r, ok := app.Runner.(*agent.ClaudeCodeRunner); ok {
 					r.SkipPermissions = true

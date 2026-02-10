@@ -32,6 +32,9 @@ Root package exports shared types: Project, Workspace, errors.
 
 The `App` struct in `cmd/ma/app.go` wires config, fetcher, runner, and workspace manager. `workspace.CoordinatorManager` adapts the `workspace.Manager` interface to `coordinator.Coordinator`.
 
+### Auto-setup from ticket prefix
+When no `--project` flag is given and cwd is not in a project, `resolveWorkspace` extracts the ticket prefix (e.g. "MM" from "MM-1234") and looks up a built-in default project template in `config/defaults.go`. If found, it clones repos, initializes the project via the coordinator, and configures hooks/copy_paths/inject_files. The Mattermost template (prefix "MM") is the first default. `config.Config.MattermostRoot` overrides the default clone directory (`~/ma-mattermost`).
+
 ## Key interfaces
 - `agent.Runner` — `Run()`, `Continue()`, `Interactive()` (impl: ClaudeCodeRunner)
 - `ticket.Fetcher` — `Fetch()`, `PostComment()` (impl: JIRAFetcher)
@@ -40,6 +43,7 @@ The `App` struct in `cmd/ma/app.go` wires config, fetcher, runner, and workspace
 
 ## Workspace features
 - **copy_paths**: Projects support `copy_path` (single) and `copy_paths` (list) for files to copy from root repos to workspaces. Both can be set and are merged. Files are auto-copied during workspace creation and can be re-copied with `co copy`.
+- **inject_files**: Projects support `inject_files` (map of path → content) for static files written to the workspace root during creation. Used for files like `CLAUDE.md` that don't exist in any repo. Written after copy_paths and before post-create hooks.
 - **Post-create hooks**: Commands in `post_create_hooks` run after workspace creation with env vars: `CO_WORKSPACE_NAME`, `CO_WORKSPACE_PATH`, `CO_PROJECT_NAME`, `CO_PROJECT_ROOT`. Hook scripts found at the project root are auto-copied to the workspace before execution.
 - **Post-delete hooks**: Commands in `post_delete_hooks` run before workspace cleanup (while the workspace still exists) with the same env vars as create hooks.
 - **mm-ws-setup**: Go binary (`cmd/mm-ws-setup/`) used as a `co` post-create hook for Mattermost workspaces. Allocates unique ports (file-locked), patches `config.json` before docker, ensures docker containers, and clones the template DB. With `--cleanup`, drops the workspace database (used as a post-delete hook). Safety checks prevent dropping protected or non-workspace databases.

@@ -9,10 +9,11 @@ import (
 )
 
 type Config struct {
-	JIRAEmail    string `yaml:"jira_email"`
-	JIRAAPIToken string `yaml:"jira_api_token"`
-	JIRABaseURL  string `yaml:"jira_base_url"`
-	Agent        string `yaml:"agent"`
+	JIRAEmail      string `yaml:"jira_email"`
+	JIRAAPIToken   string `yaml:"jira_api_token"`
+	JIRABaseURL    string `yaml:"jira_base_url"`
+	Agent          string `yaml:"agent"`
+	MattermostRoot string `yaml:"mattermost_root,omitempty"`
 }
 
 func Load() (*Config, error) {

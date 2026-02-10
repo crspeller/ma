@@ -194,6 +194,13 @@ func (c *Coordinator) CreateWorkspace(ctx context.Context, proj *co.Project, nam
 		copyResult, _ = c.CopyWorkspaceFiles(ctx, proj, name)
 	}
 
+	// Write inject files to workspace root
+	for name, content := range proj.InjectFiles {
+		dst := filepath.Join(workspace.Path, name)
+		os.MkdirAll(filepath.Dir(dst), 0755)
+		os.WriteFile(dst, []byte(content), 0644)
+	}
+
 	// Run post-create hooks
 	hookEnv := append(os.Environ(),
 		"CO_WORKSPACE_NAME="+name,
