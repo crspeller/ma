@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"os"
@@ -195,6 +196,11 @@ func (a *App) RunTicketWithResult(ctx context.Context, opts RunTicketOptions) (*
 }
 
 func (a *App) RunTicket(ctx context.Context, opts RunTicketOptions) error {
+	// Validate ticket ID format (e.g. "MM-1234")
+	if ticketPrefix(opts.TicketID) == "" {
+		return fmt.Errorf("invalid ticket ID %q: expected format like PROJECT-12345", opts.TicketID)
+	}
+
 	// Continue an existing session
 	if opts.Continue {
 		return a.continueTicket(ctx, opts)
@@ -212,7 +218,21 @@ func (a *App) RunTicket(ctx context.Context, opts RunTicketOptions) error {
 			return wrapExit(ExitTicketFetchError, fmt.Errorf("fetch ticket: %w", err))
 		}
 		p := prompt.Build(tk, prompt.Options{AutoPR: opts.AutoPR})
-		fmt.Fprintf(os.Stdout, "Ticket: %s\nSummary: %s\n\n%s", tk.ID, tk.Summary, p)
+		if opts.OutputJSON {
+			out := struct {
+				Ticket  string `json:"ticket"`
+				Summary string `json:"summary"`
+				Prompt  string `json:"prompt"`
+			}{
+				Ticket:  tk.ID,
+				Summary: tk.Summary,
+				Prompt:  p,
+			}
+			data, _ := json.MarshalIndent(out, "", "  ")
+			fmt.Fprintln(os.Stdout, string(data))
+		} else {
+			fmt.Fprintf(os.Stdout, "Ticket: %s\nSummary: %s\n\n%s", tk.ID, tk.Summary, p)
+		}
 		return nil
 	}
 
