@@ -398,10 +398,11 @@ func TestDiffCmd_NoArgs(t *testing.T) {
 }
 
 func TestReviewCmd_ExistingSession(t *testing.T) {
+	wsDir := t.TempDir()
 	app, _, runner, wsMgr := newTestApp()
 	wsMgr.workspaces["MM-100"] = &workspace.Workspace{
 		ID:       "MM-100",
-		Path:     "/tmp/ws/MM-100",
+		Path:     wsDir,
 		Metadata: workspace.Metadata{"session_id": "sess-review"},
 	}
 
@@ -422,10 +423,11 @@ func TestReviewCmd_ExistingSession(t *testing.T) {
 }
 
 func TestReviewCmd_NoSession(t *testing.T) {
+	wsDir := t.TempDir()
 	app, _, runner, wsMgr := newTestApp()
 	wsMgr.workspaces["MM-100"] = &workspace.Workspace{
 		ID:       "MM-100",
-		Path:     "/tmp/ws/MM-100",
+		Path:     wsDir,
 		Metadata: workspace.Metadata{},
 	}
 

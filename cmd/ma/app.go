@@ -454,6 +454,10 @@ func (a *App) ShowDiff(ctx context.Context, ticketID string, statOnly bool) erro
 		return fmt.Errorf("workspace %q not found; run the ticket first", ticketID)
 	}
 
+	if _, err := os.Stat(ws.Path); os.IsNotExist(err) {
+		return fmt.Errorf("workspace %q not found; run the ticket first", ticketID)
+	}
+
 	repos, _ := listRepoDirs(ws.Path)
 
 	if len(repos) == 0 {
@@ -482,6 +486,10 @@ func (a *App) ReviewTicket(ctx context.Context, ticketID string) error {
 
 	ws, err := a.Workspace.Get(ticketID)
 	if err != nil {
+		return fmt.Errorf("workspace %q not found; run the ticket first", ticketID)
+	}
+
+	if _, err := os.Stat(ws.Path); os.IsNotExist(err) {
 		return fmt.Errorf("workspace %q not found; run the ticket first", ticketID)
 	}
 

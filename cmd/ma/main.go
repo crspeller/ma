@@ -241,12 +241,44 @@ func newListCmd(app *App) *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			workspaces, err := app.ListWorkspaces()
+			// If we have a project context, list its workspaces.
+			if app.Workspace != nil {
+				workspaces, err := app.ListWorkspaces()
+				if err != nil {
+					return err
+				}
+				for _, ws := range workspaces {
+					fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\t%s\n", ws.ID, ws.Path, ws.BranchName)
+				}
+				return nil
+			}
+
+			// No project context — list workspaces across all projects.
+			store, err := storage.DefaultStore()
+			if err != nil {
+				return fmt.Errorf("open store: %w", err)
+			}
+			names, err := store.ListProjects()
 			if err != nil {
 				return err
 			}
-			for _, ws := range workspaces {
-				fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\t%s\n", ws.ID, ws.Path, ws.BranchName)
+			opener := coordinator.NewGitOpenerAdapter(git.NewGoGitOpener())
+			coord := coordinator.New(store, opener)
+			for _, name := range names {
+				proj, err := store.LoadProject(name)
+				if err != nil {
+					continue
+				}
+				for _, ws := range coord.ListWorkspaces(proj) {
+					branch := ""
+					for _, rs := range ws.RepoStates {
+						if rs.BranchName != "" {
+							branch = rs.BranchName
+							break
+						}
+					}
+					fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\t%s\n", ws.Name, ws.Path, branch)
+				}
 			}
 			return nil
 		},

@@ -1087,11 +1087,12 @@ func TestShowDiff_NoWorkspaceManager(t *testing.T) {
 }
 
 func TestReviewTicket_ExistingSession(t *testing.T) {
+	wsDir := t.TempDir()
 	runner := newMockRunner()
 	wsMgr := newMockWorkspaceManager()
 	wsMgr.workspaces["MM-100"] = &workspace.Workspace{
 		ID:       "MM-100",
-		Path:     "/tmp/ws/MM-100",
+		Path:     wsDir,
 		Metadata: workspace.Metadata{"session_id": "sess-review"},
 	}
 
@@ -1119,11 +1120,12 @@ func TestReviewTicket_ExistingSession(t *testing.T) {
 }
 
 func TestReviewTicket_NoSession(t *testing.T) {
+	wsDir := t.TempDir()
 	runner := newMockRunner()
 	wsMgr := newMockWorkspaceManager()
 	wsMgr.workspaces["MM-100"] = &workspace.Workspace{
 		ID:       "MM-100",
-		Path:     "/tmp/ws/MM-100",
+		Path:     wsDir,
 		Metadata: workspace.Metadata{},
 	}
 
