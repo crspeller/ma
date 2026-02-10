@@ -1,38 +1,49 @@
-# Coordinator (co)
+# ma / co
 
-Git project and workspace management tool. Creates isolated worktree-based workspaces across multiple repositories.
+Two CLIs in one module: `ma` orchestrates JIRA tickets through coding agents, `co` manages git worktree workspaces. `ma` uses `co`'s workspace engine under the hood.
 
 ## Build & Test
-- `go build ./cmd/co` - Build CLI
+- `go build ./cmd/ma` - Build ma
+- `go build ./cmd/co` - Build co
 - `go test ./...` - Run all tests
-- `go test -v ./coordinator/...` - Test library API
-- `go test -v ./internal/git/...` - Test git layer
 
 ## Architecture
-- Root package exports types (Project, Workspace, errors)
-- `coordinator/` - Library API (business logic, testable without CLI)
-- `internal/git/` - Git abstraction (use mock.go for tests)
-- `internal/storage/` - YAML persistence (~/.co/)
-- `internal/cli/` - Thin CLI layer (arg parsing + output formatting)
-- `cmd/co/` - CLI entry point
 
-## Key Concepts
-- Project = collection of root repos on filesystem (the template)
-- Workspace = worktrees branched from project (in ~/.co/workspaces/)
-- Root repos stay on main/master, work happens in workspaces
+```
+cmd/ma/          ma CLI entry point + App orchestrator
+cmd/co/          co CLI entry point
+agent/           Runner interface, ClaudeCodeRunner (wraps claude CLI)
+ticket/          Fetcher interface, JIRAFetcher (REST API v3, ADF parsing)
+prompt/          Build() — markdown prompt from ticket context
+config/          Config loading (~/.config/ma/config.yaml), env overrides
+workspace/       Manager interface, DefaultManager, CoordinatorManager (bridges to coordinator)
+coordinator/     Library API for worktree-based workspace management
+internal/git/    Git abstraction (go-git)
+internal/storage/ YAML persistence (~/.co/)
+internal/cli/    co CLI commands (arg parsing + output)
+testutil/        Shared test helpers (temp repos, filesystem assertions)
+```
 
-## Testing Guidelines
-- Use `git.MockOpener` for git layer unit tests
-- Use mock implementations in `coordinator_test.go` for library tests
-- Use `testutil.CreateTestRepo()` for integration tests
-- Always test partial failure scenarios
-- Test worktree cleanup on workspace deletion
+Root package exports shared types: Project, Workspace, errors.
 
-## Library API (coordinator package)
-The `coordinator.Coordinator` struct provides all business operations:
-- `InitProject()`, `GetProject()` - Project management
-- `CreateWorkspace()`, `DeleteWorkspace()`, `ListWorkspaces()`, `GetWorkspace()` - Workspace management
-- `GetProjectStatus()`, `GetWorkspaceStatus()` - Status queries
-- `CopyWorkspaceFiles()` - Copy project files to workspace
+## ma flow
+`Fetch JIRA ticket → Build prompt → Create workspace (via coordinator) → Run agent → Save session metadata`
 
-Coordinator uses consumer-owned interfaces (`GitRepository`, `GitOpener`, `Store`) for dependency injection and testability.
+The `App` struct in `cmd/ma/app.go` wires config, fetcher, runner, and workspace manager. `workspace.CoordinatorManager` adapts the `workspace.Manager` interface to `coordinator.Coordinator`.
+
+## Key interfaces
+- `agent.Runner` — `Run()`, `Continue()`, `Interactive()` (impl: ClaudeCodeRunner)
+- `ticket.Fetcher` — `Fetch()`, `PostComment()` (impl: JIRAFetcher)
+- `workspace.Manager` — `Create()`, `Get()`, `List()`, `Cleanup()`, `UpdateMetadata()`, `Sync()` (impls: DefaultManager, CoordinatorManager)
+- `coordinator.Coordinator` uses consumer-owned interfaces (`GitRepository`, `GitOpener`, `Store`) for DI
+
+## Testing
+- `git.MockOpener` for git layer unit tests
+- Mock implementations in `coordinator_test.go` for library tests
+- `testutil.CreateTestRepo()` / `CreateTestRepoWithBranch()` for integration tests
+- `agent_test.go` uses mock shell scripts to simulate the claude binary
+- `ticket_test.go` uses `httptest` server for JIRA API mocking
+- Always test partial failure scenarios and worktree cleanup on deletion
+
+## Docs
+- Keep `CLAUDE.md` and `README.md` up to date when adding features or making changes that affect their content
