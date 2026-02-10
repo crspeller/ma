@@ -182,6 +182,11 @@ func (c *Coordinator) CreateWorkspace(ctx context.Context, proj *co.Project, nam
 		}
 	}
 
+	// If all repos failed, don't save a broken workspace
+	if len(failedRepos) > 0 && len(failedRepos) == len(proj.Repositories) {
+		return nil, fmt.Errorf("all repositories failed to create worktrees")
+	}
+
 	// Save workspace to project
 	proj.Workspaces = append(proj.Workspaces, workspace)
 	if err := c.Store.SaveProject(proj); err != nil {
