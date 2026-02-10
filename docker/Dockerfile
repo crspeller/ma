@@ -96,11 +96,6 @@ RUN go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@${GOLANGCI
 # mattermost-govet — install latest; version pinned via Go module proxy
 RUN go install github.com/mattermost/mattermost-govet/v2@latest
 
-# ---- Hugo (for docs builds) ----
-RUN ARCH=$(dpkg --print-architecture) && \
-    curl -fsSL "https://github.com/gohugoio/hugo/releases/download/v${HUGO_VERSION}/hugo_extended_${HUGO_VERSION}_linux-${ARCH}.tar.gz" \
-    | tar -xzC /usr/local/bin hugo
-
 # ---- Clean up Go build cache from tool installs (saves ~200MB) ----
 RUN go clean -cache
 
@@ -108,6 +103,11 @@ RUN go clean -cache
 # When running with --user $(id -u):$(id -g), the user won't be "node" so
 # ~/go/bin won't resolve. Copy binaries to /usr/local/bin as root.
 USER root
+
+# ---- Hugo (for docs builds, needs root for /usr/local/bin) ----
+RUN ARCH=$(dpkg --print-architecture) && \
+    curl -fsSL "https://github.com/gohugoio/hugo/releases/download/v${HUGO_VERSION}/hugo_extended_${HUGO_VERSION}_linux-${ARCH}.tar.gz" \
+    | tar -xzC /usr/local/bin hugo
 RUN cp /home/node/go/bin/* /usr/local/bin/ 2>/dev/null || true
 
 # ---- Create workspace dir ----
