@@ -18,7 +18,7 @@ func TestBuild_WithAutoPR(t *testing.T) {
 		},
 	}
 
-	result := Build(tk, true)
+	result := Build(tk, Options{AutoPR: true})
 
 	// Header with ticket ID
 	if !strings.Contains(result, "MM-12345") {
@@ -62,10 +62,6 @@ func TestBuild_WithAutoPR(t *testing.T) {
 		t.Errorf("expected PR title to reference ticket ID, got:\n%s", result)
 	}
 
-	// JIRA context hint
-	if !strings.Contains(result, "jira issue view MM-12345") {
-		t.Errorf("expected jira context hint, got:\n%s", result)
-	}
 }
 
 func TestBuild_WithoutAutoPR(t *testing.T) {
@@ -75,7 +71,7 @@ func TestBuild_WithoutAutoPR(t *testing.T) {
 		Description: "Validate email format on signup",
 	}
 
-	result := Build(tk, false)
+	result := Build(tk, Options{})
 
 	// Header with ticket ID
 	if !strings.Contains(result, "MM-67890") {
@@ -107,10 +103,6 @@ func TestBuild_WithoutAutoPR(t *testing.T) {
 		t.Errorf("expected commit instructions, got:\n%s", result)
 	}
 
-	// JIRA context hint
-	if !strings.Contains(result, "jira issue view MM-67890") {
-		t.Errorf("expected jira context hint, got:\n%s", result)
-	}
 }
 
 func TestBuild_NoComments(t *testing.T) {
@@ -121,7 +113,7 @@ func TestBuild_NoComments(t *testing.T) {
 		Comments:    nil,
 	}
 
-	result := Build(tk, false)
+	result := Build(tk, Options{})
 
 	// Should not have a comments section
 	if strings.Contains(result, "Recent Comments") {
@@ -144,7 +136,7 @@ func TestBuild_EmptyDescription(t *testing.T) {
 		Description: "",
 	}
 
-	result := Build(tk, false)
+	result := Build(tk, Options{})
 
 	// Should not have a description section when description is empty
 	if strings.Contains(result, "**Description:**") {
@@ -159,8 +151,8 @@ func TestBuild_UnclearTicketInstruction(t *testing.T) {
 		Summary: "Vague task",
 	}
 
-	resultAutoPR := Build(tk, true)
-	resultNoAutoPR := Build(tk, false)
+	resultAutoPR := Build(tk, Options{AutoPR: true})
+	resultNoAutoPR := Build(tk, Options{})
 
 	if !strings.Contains(resultAutoPR, "unclear") {
 		t.Errorf("expected 'unclear' guidance in autoPR prompt, got:\n%s", resultAutoPR)
@@ -180,7 +172,7 @@ func TestBuild_StructureOrder(t *testing.T) {
 		},
 	}
 
-	result := Build(tk, true)
+	result := Build(tk, Options{AutoPR: true})
 
 	// Verify ordering: ticket ID header comes before summary, summary before description,
 	// description before comments, comments before instructions
@@ -189,9 +181,8 @@ func TestBuild_StructureOrder(t *testing.T) {
 	descIdx := strings.Index(result, "DESCRIPTION_MARKER")
 	commentIdx := strings.Index(result, "COMMENT_MARKER")
 	instructionIdx := strings.Index(result, "gh pr create")
-	jiraIdx := strings.Index(result, "jira issue view")
 
-	if idIdx == -1 || summaryIdx == -1 || descIdx == -1 || commentIdx == -1 || instructionIdx == -1 || jiraIdx == -1 {
+	if idIdx == -1 || summaryIdx == -1 || descIdx == -1 || commentIdx == -1 || instructionIdx == -1 {
 		t.Fatalf("missing expected content in prompt:\n%s", result)
 	}
 
@@ -206,8 +197,5 @@ func TestBuild_StructureOrder(t *testing.T) {
 	}
 	if commentIdx > instructionIdx {
 		t.Error("comments should appear before instructions")
-	}
-	if instructionIdx > jiraIdx {
-		t.Error("instructions should appear before jira hint")
 	}
 }

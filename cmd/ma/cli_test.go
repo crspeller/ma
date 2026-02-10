@@ -56,8 +56,8 @@ func TestRootCmd_TicketID(t *testing.T) {
 	if wsMgr.createCalls[0].ID != "MM-12345" {
 		t.Errorf("expected workspace ID 'MM-12345', got %q", wsMgr.createCalls[0].ID)
 	}
-	if wsMgr.createCalls[0].ProjectID != "default" {
-		t.Errorf("expected default project 'default', got %q", wsMgr.createCalls[0].ProjectID)
+	if wsMgr.createCalls[0].ProjectID != "" {
+		t.Errorf("expected empty default project, got %q", wsMgr.createCalls[0].ProjectID)
 	}
 	if len(runner.runCalls) != 1 {
 		t.Fatalf("expected 1 agent run call, got %d", len(runner.runCalls))

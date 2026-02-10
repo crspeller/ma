@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/christopher/co/agent"
@@ -47,11 +48,10 @@ func (a *App) RunTicket(ctx context.Context, opts RunTicketOptions) error {
 		return fmt.Errorf("fetch ticket: %w", err)
 	}
 
-	// Build prompt
-	p := prompt.Build(tk, opts.AutoPR)
-
 	// Dry run — just fetch and build prompt, don't create workspace or run agent
 	if opts.DryRun {
+		p := prompt.Build(tk, prompt.Options{AutoPR: opts.AutoPR})
+		fmt.Fprintf(os.Stdout, "Ticket: %s\nSummary: %s\n\n%s", tk.ID, tk.Summary, p)
 		return nil
 	}
 
@@ -70,13 +70,26 @@ func (a *App) RunTicket(ctx context.Context, opts RunTicketOptions) error {
 		return fmt.Errorf("create workspace: %w", err)
 	}
 
+	// Build prompt with workspace context
+	promptOpts := prompt.Options{AutoPR: opts.AutoPR}
+	if repos, err := listRepoDirs(ws.Path); err == nil {
+		promptOpts.Repos = repos
+	}
+	p := prompt.Build(tk, promptOpts)
+
 	// Run agent
+	fmt.Fprintf(os.Stderr, "Running agent in %s...\n", ws.Path)
 	result, err := a.Runner.Run(ctx, agent.RunOptions{
 		WorkDir: ws.Path,
 		Prompt:  p,
 	})
 	if err != nil {
 		return fmt.Errorf("run agent: %w", err)
+	}
+
+	// Print agent output
+	if result.Output != "" {
+		fmt.Fprintln(os.Stdout, result.Output)
 	}
 
 	// Save session ID to workspace metadata
@@ -142,6 +155,20 @@ func (a *App) SyncWorkspaces(ctx context.Context) error {
 		return fmt.Errorf("no project found in current directory; run 'co init' first")
 	}
 	return a.Workspace.Sync(ctx)
+}
+
+func listRepoDirs(wsPath string) ([]string, error) {
+	entries, err := os.ReadDir(wsPath)
+	if err != nil {
+		return nil, err
+	}
+	var repos []string
+	for _, e := range entries {
+		if e.IsDir() {
+			repos = append(repos, e.Name())
+		}
+	}
+	return repos, nil
 }
 
 func buildBranchName(ticketID, summary string) string {

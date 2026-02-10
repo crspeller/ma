@@ -7,7 +7,13 @@ import (
 	"github.com/christopher/co/ticket"
 )
 
-func Build(t *ticket.Ticket, autoPR bool) string {
+// Options configures prompt generation.
+type Options struct {
+	AutoPR bool
+	Repos  []string // Repository names in the workspace
+}
+
+func Build(t *ticket.Ticket, opts Options) string {
 	var b strings.Builder
 
 	fmt.Fprintf(&b, "## Task: Implement %s\n\n", t.ID)
@@ -25,9 +31,18 @@ func Build(t *ticket.Ticket, autoPR bool) string {
 		b.WriteString("\n")
 	}
 
+	if len(opts.Repos) > 0 {
+		b.WriteString("**Workspace layout:**\n")
+		b.WriteString("Your working directory contains these repositories as subdirectories:\n")
+		for _, r := range opts.Repos {
+			fmt.Fprintf(&b, "- `%s/`\n", r)
+		}
+		b.WriteString("\nMake changes in the appropriate repository subdirectory.\n\n")
+	}
+
 	b.WriteString("---\n\n")
 
-	if autoPR {
+	if opts.AutoPR {
 		fmt.Fprintf(&b, "Implement this ticket. When done, commit your changes:\n")
 		fmt.Fprintf(&b, "1. Commit all relevant files\n")
 		fmt.Fprintf(&b, "2. Create a PR with: gh pr create --title \"[%s] <summary>\" --body \"<description>\"\n\n", t.ID)
@@ -37,8 +52,6 @@ func Build(t *ticket.Ticket, autoPR bool) string {
 		b.WriteString("Do NOT create a PR - the developer will review first.\n\n")
 		b.WriteString("If the ticket is unclear, list what questions need to be answered before you can proceed.\n")
 	}
-
-	fmt.Fprintf(&b, "\nYou can use `jira issue view %s` for more context.\n", t.ID)
 
 	return b.String()
 }

@@ -58,12 +58,13 @@ func run() error {
 
 func newRootCmd(app *App) *cobra.Command {
 	var (
-		autoPR      bool
-		cont        bool
-		interactive bool
-		agentFlag   string
-		project     string
-		dryRun      bool
+		autoPR          bool
+		cont            bool
+		interactive     bool
+		agentFlag       string
+		project         string
+		dryRun          bool
+		skipPermissions bool
 	)
 
 	rootCmd := &cobra.Command{
@@ -73,6 +74,11 @@ func newRootCmd(app *App) *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if skipPermissions {
+				if r, ok := app.Runner.(*agent.ClaudeCodeRunner); ok {
+					r.SkipPermissions = true
+				}
+			}
 			opts := RunTicketOptions{
 				TicketID:    args[0],
 				Project:     project,
@@ -93,8 +99,9 @@ func newRootCmd(app *App) *cobra.Command {
 	rootCmd.Flags().BoolVar(&cont, "continue", false, "resume previous session")
 	rootCmd.Flags().BoolVar(&interactive, "interactive", false, "drop into interactive mode")
 	rootCmd.Flags().StringVar(&agentFlag, "agent", "", "override default agent")
-	rootCmd.Flags().StringVar(&project, "project", "default", "project template")
+	rootCmd.Flags().StringVar(&project, "project", "", "project name (default: auto-detect from current directory)")
 	rootCmd.Flags().BoolVar(&dryRun, "dry-run", false, "show what would be done")
+	rootCmd.Flags().BoolVar(&skipPermissions, "skip-permissions", false, "allow agent to edit files without approval")
 
 	rootCmd.AddCommand(newListCmd(app))
 	rootCmd.AddCommand(newCleanupCmd(app))
