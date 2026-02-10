@@ -64,8 +64,9 @@ type mockRunner struct {
 		prompt    string
 	}
 	interactiveCalls []struct {
-		workDir   string
-		sessionID string
+		workDir       string
+		sessionID     string
+		initialPrompt string
 	}
 }
 
@@ -101,11 +102,12 @@ func (m *mockRunner) Continue(ctx context.Context, sessionID string, prompt stri
 	return m.runResult, nil
 }
 
-func (m *mockRunner) Interactive(ctx context.Context, workDir string, sessionID string) error {
+func (m *mockRunner) Interactive(ctx context.Context, workDir string, sessionID string, initialPrompt string) error {
 	m.interactiveCalls = append(m.interactiveCalls, struct {
-		workDir   string
-		sessionID string
-	}{workDir, sessionID})
+		workDir       string
+		sessionID     string
+		initialPrompt string
+	}{workDir, sessionID, initialPrompt})
 	return nil
 }
 
@@ -703,10 +705,65 @@ func TestRunTicket_Interactive(t *testing.T) {
 	if interactiveCall.sessionID != "sess-interactive" {
 		t.Errorf("expected session ID 'sess-interactive', got %q", interactiveCall.sessionID)
 	}
+	if interactiveCall.initialPrompt != "" {
+		t.Errorf("expected empty initial prompt for resume, got %q", interactiveCall.initialPrompt)
+	}
 
 	// Should NOT have created a new workspace
 	if len(wsMgr.createCalls) != 0 {
 		t.Error("should not create workspace in interactive mode")
+	}
+}
+
+func TestRunTicket_InteractiveCreatesWorkspace(t *testing.T) {
+	fetcher := newMockFetcher()
+	fetcher.tickets["MM-1300"] = &ticket.Ticket{
+		ID:          "MM-1300",
+		Summary:     "New interactive task",
+		Description: "Test interactive workspace creation",
+	}
+
+	runner := newMockRunner()
+	wsMgr := newMockWorkspaceManager()
+
+	app := &App{
+		Config:    &config.Config{Agent: "claude-code"},
+		Fetcher:   fetcher,
+		Runner:    runner,
+		Workspace: wsMgr,
+	}
+
+	ctx := context.Background()
+	err := app.RunTicket(ctx, RunTicketOptions{
+		TicketID:    "MM-1300",
+		Interactive: true,
+	})
+	if err != nil {
+		t.Fatalf("RunTicket interactive with creation failed: %v", err)
+	}
+
+	// Should have created a workspace
+	if len(wsMgr.createCalls) != 1 {
+		t.Fatalf("expected 1 workspace create call, got %d", len(wsMgr.createCalls))
+	}
+	if wsMgr.createCalls[0].ID != "MM-1300" {
+		t.Errorf("expected workspace ID 'MM-1300', got %q", wsMgr.createCalls[0].ID)
+	}
+
+	// Should call Interactive with the prompt, not Run
+	if len(runner.interactiveCalls) != 1 {
+		t.Fatalf("expected 1 interactive call, got %d", len(runner.interactiveCalls))
+	}
+	if len(runner.runCalls) != 0 {
+		t.Error("expected no Run calls in interactive mode")
+	}
+
+	interactiveCall := runner.interactiveCalls[0]
+	if interactiveCall.sessionID != "" {
+		t.Errorf("expected empty session ID for new workspace, got %q", interactiveCall.sessionID)
+	}
+	if !strings.Contains(interactiveCall.initialPrompt, "MM-1300") {
+		t.Errorf("expected initial prompt to contain ticket ID, got %q", interactiveCall.initialPrompt)
 	}
 }
 

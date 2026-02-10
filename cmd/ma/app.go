@@ -127,13 +127,39 @@ func (a *App) interactiveTicket(ctx context.Context, opts RunTicketOptions) erro
 	if a.Workspace == nil {
 		return fmt.Errorf("no project found in current directory; run 'co init' first")
 	}
+
+	// Try existing workspace first
 	ws, err := a.Workspace.Get(opts.TicketID)
-	if err != nil {
-		return fmt.Errorf("get workspace: %w", err)
+	if err == nil {
+		// Workspace exists — resume with session ID
+		sessionID := ws.Metadata["session_id"]
+		return a.Runner.Interactive(ctx, ws.Path, sessionID, "")
 	}
 
-	sessionID := ws.Metadata["session_id"]
-	return a.Runner.Interactive(ctx, ws.Path, sessionID)
+	// No workspace — fetch ticket, create workspace, enter interactive with prompt
+	tk, err := a.Fetcher.Fetch(ctx, opts.TicketID)
+	if err != nil {
+		return fmt.Errorf("fetch ticket: %w", err)
+	}
+
+	branchName := buildBranchName(tk.ID, tk.Summary)
+	ws, err = a.Workspace.Create(ctx, workspace.CreateOptions{
+		ID:         tk.ID,
+		ProjectID:  opts.Project,
+		BranchName: branchName,
+		Metadata:   workspace.Metadata{"ticket_id": tk.ID},
+	})
+	if err != nil {
+		return fmt.Errorf("create workspace: %w", err)
+	}
+
+	promptOpts := prompt.Options{AutoPR: opts.AutoPR}
+	if repos, err := listRepoDirs(ws.Path); err == nil {
+		promptOpts.Repos = repos
+	}
+	p := prompt.Build(tk, promptOpts)
+
+	return a.Runner.Interactive(ctx, ws.Path, "", p)
 }
 
 func (a *App) ListWorkspaces() ([]*workspace.Workspace, error) {

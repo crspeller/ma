@@ -23,6 +23,10 @@ func runList(cmd *cobra.Command, args []string) error {
 
 	proj, err := getProject(ctx)
 	if err != nil {
+		// If no explicit -p flag, fall back to listing all projects
+		if projectName == "" {
+			return runListAll()
+		}
 		return err
 	}
 
@@ -33,7 +37,38 @@ func runList(cmd *cobra.Command, args []string) error {
 		return nil
 	}
 
-	fmt.Printf("Workspaces in project '%s':\n\n", proj.Name)
+	printProjectWorkspaces(proj.Name, workspaces)
+
+	return nil
+}
+
+func runListAll() error {
+	names, err := coord.Store.ListProjects()
+	if err != nil || len(names) == 0 {
+		fmt.Println("No projects found")
+		return nil
+	}
+
+	for i, name := range names {
+		proj, err := coord.Store.LoadProject(name)
+		if err != nil {
+			continue
+		}
+		if i > 0 {
+			fmt.Println()
+		}
+		workspaces := coord.ListWorkspaces(proj)
+		if len(workspaces) == 0 {
+			fmt.Printf("Project '%s': (no workspaces)\n", proj.Name)
+			continue
+		}
+		printProjectWorkspaces(proj.Name, workspaces)
+	}
+	return nil
+}
+
+func printProjectWorkspaces(projectName string, workspaces []co.Workspace) {
+	fmt.Printf("Workspaces in project '%s':\n\n", projectName)
 	for _, w := range workspaces {
 		parent := ""
 		if w.ParentWorkspace != "" {
@@ -58,6 +93,4 @@ func runList(cmd *cobra.Command, args []string) error {
 		}
 		fmt.Println()
 	}
-
-	return nil
 }

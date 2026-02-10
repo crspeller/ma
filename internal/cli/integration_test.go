@@ -1010,6 +1010,43 @@ func TestIntegration_HookScriptAutoCopy(t *testing.T) {
 	}
 }
 
+func TestIntegration_LsOutsideProject(t *testing.T) {
+	projectDir, coHome := setupTestEnv(t, "repo1")
+
+	// Initialize project and create workspace
+	_, _, _ = runCoInProcess(t, projectDir, coHome, "init", "test-proj")
+	_, _, _ = runCoInProcess(t, projectDir, coHome, "feature-1")
+
+	// Run ls from a directory that is NOT a project
+	otherDir := t.TempDir()
+	stdout, stderr, err := runCoInProcess(t, otherDir, coHome, "ls")
+	if err != nil {
+		t.Fatalf("co ls from outside project failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
+	}
+
+	// Should list all projects and their workspaces
+	if !strings.Contains(stdout, "test-proj") {
+		t.Errorf("expected project name in output, got: %s", stdout)
+	}
+	if !strings.Contains(stdout, "feature-1") {
+		t.Errorf("expected workspace in output, got: %s", stdout)
+	}
+}
+
+func TestIntegration_LsOutsideProjectNoProjects(t *testing.T) {
+	otherDir := t.TempDir()
+	coHome := t.TempDir()
+
+	stdout, stderr, err := runCoInProcess(t, otherDir, coHome, "ls")
+	if err != nil {
+		t.Fatalf("co ls with no projects failed: %v\nstdout: %s\nstderr: %s", err, stdout, stderr)
+	}
+
+	if !strings.Contains(stdout, "No projects found") {
+		t.Errorf("expected 'No projects found', got: %s", stdout)
+	}
+}
+
 // TestIntegration_BinarySmoke builds and runs the compiled binary to verify
 // end-to-end execution. All other tests run in-process for real coverage.
 func TestIntegration_BinarySmoke(t *testing.T) {

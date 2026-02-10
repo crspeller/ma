@@ -37,6 +37,7 @@ func (r *ClaudeCodeRunner) Run(ctx context.Context, opts RunOptions) (*Result, e
 
 	cmd := exec.CommandContext(ctx, r.binaryPath(), args...)
 	cmd.Dir = opts.WorkDir
+	cmd.Stderr = os.Stderr
 
 	output, err := cmd.Output()
 	if err != nil {
@@ -68,10 +69,12 @@ func (r *ClaudeCodeRunner) Continue(ctx context.Context, sessionID string, promp
 	})
 }
 
-func (r *ClaudeCodeRunner) Interactive(ctx context.Context, workDir string, sessionID string) error {
+func (r *ClaudeCodeRunner) Interactive(ctx context.Context, workDir string, sessionID string, initialPrompt string) error {
 	var args []string
 	if sessionID != "" {
 		args = append(args, "--resume", sessionID)
+	} else if initialPrompt != "" {
+		args = append(args, initialPrompt)
 	}
 
 	cmd := exec.CommandContext(ctx, r.binaryPath(), args...)
