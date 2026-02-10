@@ -1,0 +1,34 @@
+# =============================================================================
+# Mobile variant — extends the base ma-sandbox image with React Native + Android SDK
+# Build: docker build -f Dockerfile.mobile --build-arg BASE_IMAGE=ghcr.io/mattermost/ma-sandbox:latest -t ghcr.io/mattermost/ma-sandbox:mobile .
+# =============================================================================
+ARG BASE_IMAGE=ghcr.io/mattermost/ma-sandbox:latest
+FROM ${BASE_IMAGE}
+
+USER root
+
+# ---- Android SDK + Java JDK ----
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    openjdk-17-jdk-headless \
+    && apt-get clean && rm -rf /var/lib/apt/lists/*
+
+ENV ANDROID_HOME=/opt/android-sdk
+ENV PATH="${ANDROID_HOME}/cmdline-tools/latest/bin:${ANDROID_HOME}/platform-tools:${PATH}"
+
+# Install Android command-line tools
+RUN mkdir -p ${ANDROID_HOME}/cmdline-tools && \
+    curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o /tmp/cmdline-tools.zip && \
+    unzip -q /tmp/cmdline-tools.zip -d ${ANDROID_HOME}/cmdline-tools && \
+    mv ${ANDROID_HOME}/cmdline-tools/cmdline-tools ${ANDROID_HOME}/cmdline-tools/latest && \
+    rm /tmp/cmdline-tools.zip
+
+# Accept licenses and install essential SDK components
+RUN yes | sdkmanager --licenses > /dev/null 2>&1 && \
+    sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+
+# ---- React Native CLI ----
+USER node
+RUN npm install -g react-native-cli
+
+USER node
+WORKDIR /workspace

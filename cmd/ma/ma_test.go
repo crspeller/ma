@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/christopher/co/agent"
@@ -17,9 +18,14 @@ type mockFetcher struct {
 	tickets        map[string]*ticket.Ticket
 	fetchErr       error
 	commentErr     error
+	transitionErr  error
 	postedComments []struct {
 		ticketID string
 		comment  string
+	}
+	transitionCalls []struct {
+		ticketID       string
+		transitionName string
 	}
 }
 
@@ -51,8 +57,18 @@ func (m *mockFetcher) PostComment(ctx context.Context, ticketID string, comment 
 	return nil
 }
 
+func (m *mockFetcher) TransitionTicket(ctx context.Context, ticketID string, transitionName string) error {
+	m.transitionCalls = append(m.transitionCalls, struct {
+		ticketID       string
+		transitionName string
+	}{ticketID, transitionName})
+	return m.transitionErr
+}
+
 // mockRunner implements agent.Runner for testing.
+// Thread-safe for concurrent batch tests.
 type mockRunner struct {
+	mu             sync.Mutex
 	runResult      *agent.Result
 	runErr         error
 	continueResult *agent.Result
@@ -81,6 +97,8 @@ func newMockRunner() *mockRunner {
 }
 
 func (m *mockRunner) Run(ctx context.Context, opts agent.RunOptions) (*agent.Result, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	m.runCalls = append(m.runCalls, opts)
 	if m.runErr != nil {
 		return nil, m.runErr
@@ -89,6 +107,8 @@ func (m *mockRunner) Run(ctx context.Context, opts agent.RunOptions) (*agent.Res
 }
 
 func (m *mockRunner) Continue(ctx context.Context, sessionID string, prompt string) (*agent.Result, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	m.continueCalls = append(m.continueCalls, struct {
 		sessionID string
 		prompt    string
@@ -103,6 +123,8 @@ func (m *mockRunner) Continue(ctx context.Context, sessionID string, prompt stri
 }
 
 func (m *mockRunner) Interactive(ctx context.Context, workDir string, sessionID string, initialPrompt string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	m.interactiveCalls = append(m.interactiveCalls, struct {
 		workDir       string
 		sessionID     string
@@ -112,7 +134,9 @@ func (m *mockRunner) Interactive(ctx context.Context, workDir string, sessionID 
 }
 
 // mockWorkspaceManager implements workspace.Manager for testing.
+// Thread-safe for concurrent batch tests.
 type mockWorkspaceManager struct {
+	mu          sync.Mutex
 	workspaces  map[string]*workspace.Workspace
 	createErr   error
 	cleanupErr  error
@@ -128,6 +152,8 @@ func newMockWorkspaceManager() *mockWorkspaceManager {
 }
 
 func (m *mockWorkspaceManager) Create(ctx context.Context, opts workspace.CreateOptions) (*workspace.Workspace, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	m.createCalls = append(m.createCalls, opts)
 	if m.createErr != nil {
 		return nil, m.createErr
@@ -143,6 +169,8 @@ func (m *mockWorkspaceManager) Create(ctx context.Context, opts workspace.Create
 }
 
 func (m *mockWorkspaceManager) Get(id string) (*workspace.Workspace, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	ws, ok := m.workspaces[id]
 	if !ok {
 		return nil, errors.New("workspace not found")
@@ -151,6 +179,8 @@ func (m *mockWorkspaceManager) Get(id string) (*workspace.Workspace, error) {
 }
 
 func (m *mockWorkspaceManager) List() ([]*workspace.Workspace, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	result := make([]*workspace.Workspace, 0, len(m.workspaces))
 	for _, ws := range m.workspaces {
 		result = append(result, ws)
@@ -159,6 +189,8 @@ func (m *mockWorkspaceManager) List() ([]*workspace.Workspace, error) {
 }
 
 func (m *mockWorkspaceManager) Cleanup(id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if m.cleanupErr != nil {
 		return m.cleanupErr
 	}
@@ -170,6 +202,8 @@ func (m *mockWorkspaceManager) Cleanup(id string) error {
 }
 
 func (m *mockWorkspaceManager) UpdateMetadata(id string, metadata workspace.Metadata) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	ws, ok := m.workspaces[id]
 	if !ok {
 		return errors.New("workspace not found")
@@ -184,6 +218,8 @@ func (m *mockWorkspaceManager) UpdateMetadata(id string, metadata workspace.Meta
 }
 
 func (m *mockWorkspaceManager) Sync(ctx context.Context) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	m.syncCalls++
 	if m.syncErr != nil {
 		return m.syncErr
@@ -800,5 +836,448 @@ func TestRunTicket_BranchNameFromTicket(t *testing.T) {
 	branchName := wsMgr.createCalls[0].BranchName
 	if !strings.Contains(branchName, "MM-1100") {
 		t.Errorf("expected branch name to contain ticket ID, got %q", branchName)
+	}
+}
+
+// --- Phase 3 tests ---
+
+func TestRunTicket_PostsJIRAComment(t *testing.T) {
+	fetcher := newMockFetcher()
+	fetcher.tickets["PROJ-100"] = &ticket.Ticket{
+		ID:      "PROJ-100",
+		Summary: "Add feature",
+	}
+
+	runner := newMockRunner()
+	runner.runResult = &agent.Result{
+		Completed: true,
+		Output:    "Done! Created https://github.com/mattermost/mattermost/pull/999",
+		SessionID: "sess-1",
+		PRURLs:    []string{"https://github.com/mattermost/mattermost/pull/999"},
+	}
+	wsMgr := newMockWorkspaceManager()
+
+	app := &App{
+		Config:    &config.Config{Agent: "claude-code", JIRABaseURL: "https://mattermost.atlassian.net"},
+		Fetcher:   fetcher,
+		Runner:    runner,
+		Workspace: wsMgr,
+	}
+
+	ctx := context.Background()
+	err := app.RunTicket(ctx, RunTicketOptions{
+		TicketID: "PROJ-100",
+		AutoPR:   true,
+	})
+	if err != nil {
+		t.Fatalf("RunTicket failed: %v", err)
+	}
+
+	// JIRA comment should have been posted
+	if len(fetcher.postedComments) != 1 {
+		t.Fatalf("expected 1 JIRA comment, got %d", len(fetcher.postedComments))
+	}
+	if !strings.Contains(fetcher.postedComments[0].comment, "github.com/mattermost/mattermost/pull/999") {
+		t.Errorf("expected PR URL in JIRA comment, got %q", fetcher.postedComments[0].comment)
+	}
+}
+
+func TestRunTicket_NoPRURLs_NoJIRAComment(t *testing.T) {
+	fetcher := newMockFetcher()
+	fetcher.tickets["PROJ-200"] = &ticket.Ticket{
+		ID:      "PROJ-200",
+		Summary: "No PR task",
+	}
+
+	runner := newMockRunner()
+	runner.runResult = &agent.Result{
+		Completed: true,
+		Output:    "Done, no PR created",
+		SessionID: "sess-2",
+	}
+	wsMgr := newMockWorkspaceManager()
+
+	app := &App{
+		Config:    &config.Config{Agent: "claude-code"},
+		Fetcher:   fetcher,
+		Runner:    runner,
+		Workspace: wsMgr,
+	}
+
+	ctx := context.Background()
+	err := app.RunTicket(ctx, RunTicketOptions{
+		TicketID: "PROJ-200",
+	})
+	if err != nil {
+		t.Fatalf("RunTicket failed: %v", err)
+	}
+
+	// No JIRA comment should have been posted (no PR URLs)
+	if len(fetcher.postedComments) != 0 {
+		t.Errorf("expected no JIRA comments when no PR URLs, got %d", len(fetcher.postedComments))
+	}
+}
+
+func TestRunTicket_PRURLsStoredInMetadata(t *testing.T) {
+	fetcher := newMockFetcher()
+	fetcher.tickets["PROJ-300"] = &ticket.Ticket{
+		ID:      "PROJ-300",
+		Summary: "PR metadata test",
+	}
+
+	runner := newMockRunner()
+	runner.runResult = &agent.Result{
+		Completed: true,
+		Output:    "Created PR",
+		SessionID: "sess-3",
+		PRURLs:    []string{"https://github.com/org/repo/pull/1", "https://github.com/org/repo2/pull/2"},
+	}
+	wsMgr := newMockWorkspaceManager()
+
+	app := &App{
+		Config:    &config.Config{Agent: "claude-code"},
+		Fetcher:   fetcher,
+		Runner:    runner,
+		Workspace: wsMgr,
+	}
+
+	ctx := context.Background()
+	err := app.RunTicket(ctx, RunTicketOptions{
+		TicketID: "PROJ-300",
+	})
+	if err != nil {
+		t.Fatalf("RunTicket failed: %v", err)
+	}
+
+	ws, err := wsMgr.Get("PROJ-300")
+	if err != nil {
+		t.Fatalf("Get workspace failed: %v", err)
+	}
+	if !strings.Contains(ws.Metadata["pr_urls"], "pull/1") {
+		t.Errorf("expected PR URLs in metadata, got %q", ws.Metadata["pr_urls"])
+	}
+	if !strings.Contains(ws.Metadata["pr_urls"], "pull/2") {
+		t.Errorf("expected both PR URLs in metadata, got %q", ws.Metadata["pr_urls"])
+	}
+}
+
+func TestRunTicket_JIRACommentError_NoFail(t *testing.T) {
+	fetcher := newMockFetcher()
+	fetcher.tickets["PROJ-400"] = &ticket.Ticket{
+		ID:      "PROJ-400",
+		Summary: "Comment error test",
+	}
+	fetcher.commentErr = errors.New("JIRA API error")
+
+	runner := newMockRunner()
+	runner.runResult = &agent.Result{
+		Completed: true,
+		Output:    "Done",
+		SessionID: "sess-4",
+		PRURLs:    []string{"https://github.com/org/repo/pull/1"},
+	}
+	wsMgr := newMockWorkspaceManager()
+
+	app := &App{
+		Config:    &config.Config{Agent: "claude-code"},
+		Fetcher:   fetcher,
+		Runner:    runner,
+		Workspace: wsMgr,
+	}
+
+	ctx := context.Background()
+	// Should not fail even when JIRA comment fails
+	err := app.RunTicket(ctx, RunTicketOptions{
+		TicketID: "PROJ-400",
+	})
+	if err != nil {
+		t.Fatalf("RunTicket should not fail on JIRA comment error: %v", err)
+	}
+}
+
+func TestFormatJIRAComment(t *testing.T) {
+	result := &RunResult{
+		TicketID: "MM-100",
+		PRURLs:   []string{"https://github.com/org/repo/pull/1", "https://github.com/org/repo2/pull/2"},
+	}
+	comment := formatJIRAComment(result)
+	if !strings.Contains(comment, "Agent completed work") {
+		t.Errorf("expected agent completion message, got %q", comment)
+	}
+	if !strings.Contains(comment, "pull/1") {
+		t.Errorf("expected first PR URL, got %q", comment)
+	}
+	if !strings.Contains(comment, "pull/2") {
+		t.Errorf("expected second PR URL, got %q", comment)
+	}
+}
+
+// --- Phase 6 App method tests ---
+
+func TestShowStatus_ExistingWorkspace(t *testing.T) {
+	fetcher := newMockFetcher()
+	runner := newMockRunner()
+	wsMgr := newMockWorkspaceManager()
+	wsMgr.workspaces["MM-100"] = &workspace.Workspace{
+		ID:         "MM-100",
+		Path:       "/tmp/ws/MM-100",
+		BranchName: "MM-100-fix",
+		Metadata: workspace.Metadata{
+			"session_id": "sess-1",
+			"pr_urls":    "https://github.com/org/repo/pull/42",
+		},
+	}
+
+	app := &App{
+		Config:    &config.Config{Agent: "claude-code"},
+		Fetcher:   fetcher,
+		Runner:    runner,
+		Workspace: wsMgr,
+	}
+
+	err := app.ShowStatus(context.Background(), "MM-100")
+	if err != nil {
+		t.Fatalf("ShowStatus failed: %v", err)
+	}
+}
+
+func TestShowStatus_NoWorkspace(t *testing.T) {
+	app := &App{
+		Config:    &config.Config{Agent: "claude-code"},
+		Workspace: newMockWorkspaceManager(),
+	}
+
+	err := app.ShowStatus(context.Background(), "MM-999")
+	if err == nil {
+		t.Fatal("expected error when workspace not found")
+	}
+	if !strings.Contains(err.Error(), "not found") {
+		t.Errorf("expected 'not found' in error, got %q", err.Error())
+	}
+}
+
+func TestShowStatus_NoWorkspaceManager(t *testing.T) {
+	app := &App{Config: &config.Config{Agent: "claude-code"}}
+
+	err := app.ShowStatus(context.Background(), "MM-100")
+	if err == nil {
+		t.Fatal("expected error when no workspace manager")
+	}
+}
+
+func TestShowDiff_NoWorkspace(t *testing.T) {
+	app := &App{
+		Config:    &config.Config{Agent: "claude-code"},
+		Workspace: newMockWorkspaceManager(),
+	}
+
+	err := app.ShowDiff(context.Background(), "MM-999", false)
+	if err == nil {
+		t.Fatal("expected error when workspace not found")
+	}
+}
+
+func TestShowDiff_NoWorkspaceManager(t *testing.T) {
+	app := &App{Config: &config.Config{Agent: "claude-code"}}
+
+	err := app.ShowDiff(context.Background(), "MM-100", false)
+	if err == nil {
+		t.Fatal("expected error when no workspace manager")
+	}
+}
+
+func TestReviewTicket_ExistingSession(t *testing.T) {
+	runner := newMockRunner()
+	wsMgr := newMockWorkspaceManager()
+	wsMgr.workspaces["MM-100"] = &workspace.Workspace{
+		ID:       "MM-100",
+		Path:     "/tmp/ws/MM-100",
+		Metadata: workspace.Metadata{"session_id": "sess-review"},
+	}
+
+	app := &App{
+		Config:    &config.Config{Agent: "claude-code"},
+		Runner:    runner,
+		Workspace: wsMgr,
+	}
+
+	err := app.ReviewTicket(context.Background(), "MM-100")
+	if err != nil {
+		t.Fatalf("ReviewTicket failed: %v", err)
+	}
+
+	if len(runner.interactiveCalls) != 1 {
+		t.Fatalf("expected 1 interactive call, got %d", len(runner.interactiveCalls))
+	}
+	if runner.interactiveCalls[0].sessionID != "sess-review" {
+		t.Errorf("expected session ID 'sess-review', got %q", runner.interactiveCalls[0].sessionID)
+	}
+	// When resuming, initial prompt should be empty
+	if runner.interactiveCalls[0].initialPrompt != "" {
+		t.Errorf("expected empty initial prompt for resume, got %q", runner.interactiveCalls[0].initialPrompt)
+	}
+}
+
+func TestReviewTicket_NoSession(t *testing.T) {
+	runner := newMockRunner()
+	wsMgr := newMockWorkspaceManager()
+	wsMgr.workspaces["MM-100"] = &workspace.Workspace{
+		ID:       "MM-100",
+		Path:     "/tmp/ws/MM-100",
+		Metadata: workspace.Metadata{},
+	}
+
+	app := &App{
+		Config:    &config.Config{Agent: "claude-code"},
+		Runner:    runner,
+		Workspace: wsMgr,
+	}
+
+	err := app.ReviewTicket(context.Background(), "MM-100")
+	if err != nil {
+		t.Fatalf("ReviewTicket failed: %v", err)
+	}
+
+	if len(runner.interactiveCalls) != 1 {
+		t.Fatalf("expected 1 interactive call, got %d", len(runner.interactiveCalls))
+	}
+	if !strings.Contains(runner.interactiveCalls[0].initialPrompt, "review mode") {
+		t.Errorf("expected review prompt, got %q", runner.interactiveCalls[0].initialPrompt)
+	}
+}
+
+func TestReviewTicket_NoWorkspace(t *testing.T) {
+	app := &App{
+		Config:    &config.Config{Agent: "claude-code"},
+		Workspace: newMockWorkspaceManager(),
+	}
+
+	err := app.ReviewTicket(context.Background(), "MM-999")
+	if err == nil {
+		t.Fatal("expected error when workspace not found")
+	}
+}
+
+func TestRetryTicket_FullFlow(t *testing.T) {
+	fetcher := newMockFetcher()
+	fetcher.tickets["MM-100"] = &ticket.Ticket{
+		ID:          "MM-100",
+		Summary:     "Retry test",
+		Description: "Test retry flow",
+	}
+
+	runner := newMockRunner()
+	runner.runResult = &agent.Result{
+		Completed: true,
+		Output:    "Retried successfully",
+		SessionID: "sess-retry",
+	}
+	wsMgr := newMockWorkspaceManager()
+	wsMgr.workspaces["MM-100"] = &workspace.Workspace{
+		ID:       "MM-100",
+		Path:     "/tmp/ws/MM-100",
+		Metadata: workspace.Metadata{},
+	}
+
+	app := &App{
+		Config:    &config.Config{Agent: "claude-code"},
+		Fetcher:   fetcher,
+		Runner:    runner,
+		Workspace: wsMgr,
+	}
+
+	err := app.RetryTicket(context.Background(), "MM-100", "")
+	if err != nil {
+		t.Fatalf("RetryTicket failed: %v", err)
+	}
+
+	// Should call Run (fresh session)
+	if len(runner.runCalls) != 1 {
+		t.Fatalf("expected 1 run call, got %d", len(runner.runCalls))
+	}
+
+	// Should save session ID
+	ws, _ := wsMgr.Get("MM-100")
+	if ws.Metadata["session_id"] != "sess-retry" {
+		t.Errorf("expected session_id 'sess-retry', got %q", ws.Metadata["session_id"])
+	}
+
+	// Prompt should include auto-PR
+	if !strings.Contains(runner.runCalls[0].Prompt, "gh pr create") {
+		t.Error("expected retry prompt to include auto-PR instructions")
+	}
+}
+
+func TestRetryTicket_NoWorkspace(t *testing.T) {
+	app := &App{
+		Config:    &config.Config{Agent: "claude-code"},
+		Workspace: newMockWorkspaceManager(),
+	}
+
+	err := app.RetryTicket(context.Background(), "MM-999", "")
+	if err == nil {
+		t.Fatal("expected error when workspace not found")
+	}
+}
+
+func TestRetryTicket_TicketFetchError(t *testing.T) {
+	fetcher := newMockFetcher()
+	fetcher.fetchErr = errors.New("JIRA down")
+
+	wsMgr := newMockWorkspaceManager()
+	wsMgr.workspaces["MM-100"] = &workspace.Workspace{
+		ID:       "MM-100",
+		Path:     "/tmp/ws/MM-100",
+		Metadata: workspace.Metadata{},
+	}
+
+	app := &App{
+		Config:    &config.Config{Agent: "claude-code"},
+		Fetcher:   fetcher,
+		Workspace: wsMgr,
+	}
+
+	err := app.RetryTicket(context.Background(), "MM-100", "")
+	if err == nil {
+		t.Fatal("expected error when ticket fetch fails")
+	}
+}
+
+func TestRunTicket_OutputJSON(t *testing.T) {
+	fetcher := newMockFetcher()
+	fetcher.tickets["PROJ-500"] = &ticket.Ticket{
+		ID:      "PROJ-500",
+		Summary: "JSON output test",
+	}
+
+	runner := newMockRunner()
+	runner.runResult = &agent.Result{
+		Completed: true,
+		Output:    "Done",
+		SessionID: "sess-5",
+		PRURLs:    []string{"https://github.com/org/repo/pull/1"},
+	}
+	wsMgr := newMockWorkspaceManager()
+
+	app := &App{
+		Config:    &config.Config{Agent: "claude-code"},
+		Fetcher:   fetcher,
+		Runner:    runner,
+		Workspace: wsMgr,
+	}
+
+	ctx := context.Background()
+	// OutputJSON doesn't affect the return value, just output format
+	err := app.RunTicket(ctx, RunTicketOptions{
+		TicketID:   "PROJ-500",
+		OutputJSON: true,
+	})
+	if err != nil {
+		t.Fatalf("RunTicket with JSON output failed: %v", err)
+	}
+
+	// Verify the run completed successfully
+	if len(runner.runCalls) != 1 {
+		t.Fatalf("expected 1 run call, got %d", len(runner.runCalls))
 	}
 }

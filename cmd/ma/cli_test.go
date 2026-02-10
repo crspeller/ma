@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/christopher/co/agent"
 	"github.com/christopher/co/config"
 	"github.com/christopher/co/ticket"
 	"github.com/christopher/co/workspace"
@@ -202,6 +203,29 @@ func TestCleanupCmd_NoArgs(t *testing.T) {
 	}
 }
 
+func TestRootCmd_SandboxImageFlag(t *testing.T) {
+	app, fetcher, runner, _ := newTestApp()
+	fetcher.tickets["MM-600"] = &ticket.Ticket{
+		ID:      "MM-600",
+		Summary: "Test sandbox flag",
+	}
+
+	cmd := newRootCmd(app)
+	cmd.SetArgs([]string{"MM-600", "--sandbox-image", "custom-image:v2"})
+
+	err := cmd.Execute()
+	if err != nil {
+		t.Fatalf("Execute failed: %v", err)
+	}
+
+	// With a mock runner set, the sandbox image flag is captured in opts
+	// but the mock runner is used instead of DockerRunner.
+	// Verify the agent was still called successfully.
+	if len(runner.runCalls) != 1 {
+		t.Fatalf("expected 1 agent run call, got %d", len(runner.runCalls))
+	}
+}
+
 func TestSyncCmd(t *testing.T) {
 	app, _, _, wsMgr := newTestApp()
 
@@ -215,5 +239,353 @@ func TestSyncCmd(t *testing.T) {
 
 	if wsMgr.syncCalls != 1 {
 		t.Errorf("expected 1 sync call, got %d", wsMgr.syncCalls)
+	}
+}
+
+func TestRootCmd_HeadlessFlag(t *testing.T) {
+	app, fetcher, runner, _ := newTestApp()
+	fetcher.tickets["PROJ-100"] = &ticket.Ticket{ID: "PROJ-100", Summary: "Test"}
+
+	cmd := newRootCmd(app)
+	cmd.SetArgs([]string{"PROJ-100", "--headless"})
+
+	err := cmd.Execute()
+	if err != nil {
+		t.Fatalf("Execute failed: %v", err)
+	}
+
+	// Should have run the agent
+	if len(runner.runCalls) != 1 {
+		t.Fatalf("expected 1 run call, got %d", len(runner.runCalls))
+	}
+
+	// Headless should auto-enable auto-PR
+	prompt := runner.runCalls[0].Prompt
+	if !strings.Contains(prompt, "gh pr create") {
+		t.Error("expected headless to auto-enable auto-PR")
+	}
+}
+
+func TestBatchCmd_NoArgs(t *testing.T) {
+	app, _, _, _ := newTestApp()
+
+	cmd := newRootCmd(app)
+	cmd.SetArgs([]string{"batch"})
+
+	err := cmd.Execute()
+	if err == nil {
+		t.Fatal("expected error when batch called with no args")
+	}
+}
+
+func TestBatchCmd_WithTickets(t *testing.T) {
+	app, fetcher, _, _ := newTestApp()
+	fetcher.tickets["PROJ-1"] = &ticket.Ticket{ID: "PROJ-1", Summary: "Task 1"}
+	fetcher.tickets["PROJ-2"] = &ticket.Ticket{ID: "PROJ-2", Summary: "Task 2"}
+
+	cmd := newRootCmd(app)
+	cmd.SetArgs([]string{"batch", "PROJ-1", "PROJ-2", "--headless"})
+
+	err := cmd.Execute()
+	if err != nil {
+		t.Fatalf("Execute failed: %v", err)
+	}
+}
+
+func TestServeCmd_Registered(t *testing.T) {
+	app, _, _, _ := newTestApp()
+
+	cmd := newRootCmd(app)
+	// Verify the serve subcommand exists
+	found := false
+	for _, sub := range cmd.Commands() {
+		if sub.Name() == "serve" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Error("expected 'serve' subcommand to be registered")
+	}
+}
+
+// --- Phase 6 subcommand tests ---
+
+func TestStatusCmd_ExistingWorkspace(t *testing.T) {
+	app, _, _, wsMgr := newTestApp()
+	wsMgr.workspaces["MM-100"] = &workspace.Workspace{
+		ID:         "MM-100",
+		Path:       "/tmp/ws/MM-100",
+		BranchName: "MM-100-fix",
+		Metadata: workspace.Metadata{
+			"session_id": "sess-1",
+			"pr_urls":    "https://github.com/org/repo/pull/42",
+		},
+	}
+
+	cmd := newRootCmd(app)
+	cmd.SetArgs([]string{"status", "MM-100"})
+
+	err := cmd.Execute()
+	if err != nil {
+		t.Fatalf("Execute failed: %v", err)
+	}
+}
+
+func TestStatusCmd_NoWorkspace(t *testing.T) {
+	app, _, _, _ := newTestApp()
+
+	cmd := newRootCmd(app)
+	cmd.SetArgs([]string{"status", "MM-999"})
+
+	err := cmd.Execute()
+	if err == nil {
+		t.Fatal("expected error when workspace not found")
+	}
+	if !strings.Contains(err.Error(), "not found") {
+		t.Errorf("expected 'not found' in error, got %q", err.Error())
+	}
+}
+
+func TestStatusCmd_NoArgs(t *testing.T) {
+	app, _, _, _ := newTestApp()
+
+	cmd := newRootCmd(app)
+	cmd.SetArgs([]string{"status"})
+
+	err := cmd.Execute()
+	if err == nil {
+		t.Fatal("expected error when status called with no args")
+	}
+}
+
+func TestDiffCmd_ExistingWorkspace(t *testing.T) {
+	app, _, _, wsMgr := newTestApp()
+	wsMgr.workspaces["MM-100"] = &workspace.Workspace{
+		ID:   "MM-100",
+		Path: "/tmp/ws/MM-100",
+	}
+
+	cmd := newRootCmd(app)
+	cmd.SetArgs([]string{"diff", "MM-100"})
+
+	// May error because /tmp/ws/MM-100 is not a real git repo — that's OK
+	_ = cmd.Execute()
+}
+
+func TestDiffCmd_NoWorkspace(t *testing.T) {
+	app, _, _, _ := newTestApp()
+
+	cmd := newRootCmd(app)
+	cmd.SetArgs([]string{"diff", "MM-999"})
+
+	err := cmd.Execute()
+	if err == nil {
+		t.Fatal("expected error when workspace not found")
+	}
+}
+
+func TestDiffCmd_NoArgs(t *testing.T) {
+	app, _, _, _ := newTestApp()
+
+	cmd := newRootCmd(app)
+	cmd.SetArgs([]string{"diff"})
+
+	err := cmd.Execute()
+	if err == nil {
+		t.Fatal("expected error when diff called with no args")
+	}
+}
+
+func TestReviewCmd_ExistingSession(t *testing.T) {
+	app, _, runner, wsMgr := newTestApp()
+	wsMgr.workspaces["MM-100"] = &workspace.Workspace{
+		ID:       "MM-100",
+		Path:     "/tmp/ws/MM-100",
+		Metadata: workspace.Metadata{"session_id": "sess-review"},
+	}
+
+	cmd := newRootCmd(app)
+	cmd.SetArgs([]string{"review", "MM-100"})
+
+	err := cmd.Execute()
+	if err != nil {
+		t.Fatalf("Execute failed: %v", err)
+	}
+
+	if len(runner.interactiveCalls) != 1 {
+		t.Fatalf("expected 1 interactive call, got %d", len(runner.interactiveCalls))
+	}
+	if runner.interactiveCalls[0].sessionID != "sess-review" {
+		t.Errorf("expected session ID 'sess-review', got %q", runner.interactiveCalls[0].sessionID)
+	}
+}
+
+func TestReviewCmd_NoSession(t *testing.T) {
+	app, _, runner, wsMgr := newTestApp()
+	wsMgr.workspaces["MM-100"] = &workspace.Workspace{
+		ID:       "MM-100",
+		Path:     "/tmp/ws/MM-100",
+		Metadata: workspace.Metadata{},
+	}
+
+	cmd := newRootCmd(app)
+	cmd.SetArgs([]string{"review", "MM-100"})
+
+	err := cmd.Execute()
+	if err != nil {
+		t.Fatalf("Execute failed: %v", err)
+	}
+
+	if len(runner.interactiveCalls) != 1 {
+		t.Fatalf("expected 1 interactive call, got %d", len(runner.interactiveCalls))
+	}
+	// Should use review prompt when no session exists
+	if runner.interactiveCalls[0].initialPrompt == "" {
+		t.Error("expected review prompt when no session exists")
+	}
+	if !strings.Contains(runner.interactiveCalls[0].initialPrompt, "review mode") {
+		t.Errorf("expected review prompt to contain 'review mode', got %q", runner.interactiveCalls[0].initialPrompt)
+	}
+}
+
+func TestReviewCmd_NoWorkspace(t *testing.T) {
+	app, _, _, _ := newTestApp()
+
+	cmd := newRootCmd(app)
+	cmd.SetArgs([]string{"review", "MM-999"})
+
+	err := cmd.Execute()
+	if err == nil {
+		t.Fatal("expected error when workspace not found")
+	}
+}
+
+func TestRetryCmd(t *testing.T) {
+	app, fetcher, runner, wsMgr := newTestApp()
+	fetcher.tickets["MM-100"] = &ticket.Ticket{
+		ID:      "MM-100",
+		Summary: "Retry test",
+	}
+	wsMgr.workspaces["MM-100"] = &workspace.Workspace{
+		ID:       "MM-100",
+		Path:     "/tmp/ws/MM-100",
+		Metadata: workspace.Metadata{},
+	}
+
+	cmd := newRootCmd(app)
+	cmd.SetArgs([]string{"retry", "MM-100"})
+
+	err := cmd.Execute()
+	if err != nil {
+		t.Fatalf("Execute failed: %v", err)
+	}
+
+	// Should call Run (not Continue) — fresh session
+	if len(runner.runCalls) != 1 {
+		t.Fatalf("expected 1 run call, got %d", len(runner.runCalls))
+	}
+	if len(runner.continueCalls) != 0 {
+		t.Errorf("expected 0 continue calls, got %d", len(runner.continueCalls))
+	}
+}
+
+func TestRetryCmd_NoWorkspace(t *testing.T) {
+	app, _, _, _ := newTestApp()
+
+	cmd := newRootCmd(app)
+	cmd.SetArgs([]string{"retry", "MM-999"})
+
+	err := cmd.Execute()
+	if err == nil {
+		t.Fatal("expected error when workspace not found")
+	}
+}
+
+func TestRetryCmd_SavesSessionID(t *testing.T) {
+	app, fetcher, runner, wsMgr := newTestApp()
+	fetcher.tickets["MM-200"] = &ticket.Ticket{
+		ID:      "MM-200",
+		Summary: "Session save test",
+	}
+	runner.runResult = &agent.Result{
+		Completed: true,
+		Output:    "Retried",
+		SessionID: "sess-retry-new",
+	}
+	wsMgr.workspaces["MM-200"] = &workspace.Workspace{
+		ID:       "MM-200",
+		Path:     "/tmp/ws/MM-200",
+		Metadata: workspace.Metadata{},
+	}
+
+	cmd := newRootCmd(app)
+	cmd.SetArgs([]string{"retry", "MM-200"})
+
+	err := cmd.Execute()
+	if err != nil {
+		t.Fatalf("Execute failed: %v", err)
+	}
+
+	ws, err := wsMgr.Get("MM-200")
+	if err != nil {
+		t.Fatalf("Get workspace failed: %v", err)
+	}
+	if ws.Metadata["session_id"] != "sess-retry-new" {
+		t.Errorf("expected session_id 'sess-retry-new', got %q", ws.Metadata["session_id"])
+	}
+}
+
+func TestVersionCmd(t *testing.T) {
+	app, _, _, _ := newTestApp()
+
+	cmd := newRootCmd(app)
+	cmd.SetArgs([]string{"version"})
+
+	err := cmd.Execute()
+	if err != nil {
+		t.Fatalf("Execute failed: %v", err)
+	}
+}
+
+func TestSubcommands_Registered(t *testing.T) {
+	app, _, _, _ := newTestApp()
+	cmd := newRootCmd(app)
+
+	expected := []string{"list", "cleanup", "sync", "status", "diff", "review", "retry", "init", "version", "batch", "serve"}
+	registered := make(map[string]bool)
+	for _, sub := range cmd.Commands() {
+		registered[sub.Name()] = true
+	}
+	for _, name := range expected {
+		if !registered[name] {
+			t.Errorf("expected subcommand %q to be registered", name)
+		}
+	}
+}
+
+func TestRootCmd_QuietFlag(t *testing.T) {
+	app, fetcher, runner, _ := newTestApp()
+	fetcher.tickets["MM-700"] = &ticket.Ticket{
+		ID:      "MM-700",
+		Summary: "Quiet test",
+	}
+
+	cmd := newRootCmd(app)
+	cmd.SetArgs([]string{"MM-700", "--quiet"})
+
+	err := cmd.Execute()
+	if err != nil {
+		t.Fatalf("Execute failed: %v", err)
+	}
+
+	if !app.Quiet {
+		t.Error("expected Quiet to be true")
+	}
+	if len(runner.runCalls) != 1 {
+		t.Fatalf("expected 1 run call, got %d", len(runner.runCalls))
+	}
+	if !runner.runCalls[0].Quiet {
+		t.Error("expected Quiet to be passed to RunOptions")
 	}
 }

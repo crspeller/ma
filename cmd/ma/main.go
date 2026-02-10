@@ -3,9 +3,9 @@ package main
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 
-	"github.com/christopher/co/agent"
 	"github.com/christopher/co/config"
 	"github.com/christopher/co/coordinator"
 	"github.com/christopher/co/internal/git"
@@ -17,16 +17,21 @@ import (
 
 func main() {
 	if err := run(); err != nil {
-		fmt.Fprintf(os.Stderr, "error: %v\n", err)
-		os.Exit(1)
+		code := exitCodeFor(err)
+		slog.Error("fatal", "error", err)
+		os.Exit(code)
 	}
 }
 
 func run() error {
 	cfg, err := config.Load()
 	if err != nil {
-		return fmt.Errorf("load config: %w", err)
+		return wrapExit(ExitConfigError, fmt.Errorf("load config: %w", err))
 	}
+
+	// Init logger: JSON mode when --headless or config requests it
+	headless := hasArg(os.Args, "--headless")
+	initLogger(headless || cfg.LogJSON)
 
 	app := &App{
 		Config: cfg,
@@ -35,10 +40,19 @@ func run() error {
 			Email:    cfg.JIRAEmail,
 			APIToken: cfg.JIRAAPIToken,
 		},
-		Runner: &agent.ClaudeCodeRunner{},
 	}
 
 	return newRootCmd(app).Execute()
+}
+
+// hasArg checks if a flag appears in the command-line args.
+func hasArg(args []string, flag string) bool {
+	for _, a := range args {
+		if a == flag {
+			return true
+		}
+	}
+	return false
 }
 
 // resolveWorkspace sets up app.Workspace from --project flag, cwd detection,
@@ -60,6 +74,7 @@ func resolveWorkspace(ctx context.Context, app *App, projectFlag string, ticketI
 		proj, err := coord.Store.LoadProject(projectFlag)
 		if err == nil {
 			app.Workspace = workspace.NewCoordinatorManager(coord, proj)
+			app.ProjectRoot = proj.RootPath
 		}
 		return nil
 	}
@@ -70,6 +85,7 @@ func resolveWorkspace(ctx context.Context, app *App, projectFlag string, ticketI
 		proj, err := coord.GetProject(ctx, cwd)
 		if err == nil {
 			app.Workspace = workspace.NewCoordinatorManager(coord, proj)
+			app.ProjectRoot = proj.RootPath
 			return nil
 		}
 	}
@@ -84,6 +100,14 @@ func resolveWorkspace(ctx context.Context, app *App, projectFlag string, ticketI
 			proj, err := coord.Store.LoadProject(projectName)
 			if err == nil {
 				app.Workspace = workspace.NewCoordinatorManager(coord, proj)
+				app.ProjectRoot = proj.RootPath
+			}
+		}
+
+		// Set container image from template
+		if prefix := ticketPrefix(ticketID); prefix != "" {
+			if dp := config.ProjectForPrefix(app.Config, prefix); dp != nil {
+				app.ContainerImage = dp.ContainerImage
 			}
 		}
 	}
@@ -93,38 +117,66 @@ func resolveWorkspace(ctx context.Context, app *App, projectFlag string, ticketI
 
 func newRootCmd(app *App) *cobra.Command {
 	var (
-		autoPR          bool
-		cont            bool
-		interactive     bool
-		agentFlag       string
-		project         string
-		dryRun          bool
-		skipPermissions bool
+		autoPR       bool
+		cont         bool
+		interactive  bool
+		headless     bool
+		agentFlag    string
+		project      string
+		dryRun       bool
+		sandboxImage string
+		outputFormat string
 	)
 
 	rootCmd := &cobra.Command{
-		Use:           "ma <ticket-id>",
-		Short:         "Run an agent on a JIRA ticket",
+		Use:   "ma <ticket-id>",
+		Short: "Run an agent on a JIRA ticket",
+		Long: `ma orchestrates JIRA tickets through coding agents.
+
+Given a ticket ID, ma fetches the ticket, creates an isolated workspace,
+and runs a coding agent inside a Docker sandbox to implement the ticket.
+
+The agent can create PRs, run tests, and follow project-specific guidelines
+automatically.`,
+		Example: `  # Run agent on a ticket
+  ma MM-1234
+
+  # Run with automatic PR creation
+  ma MM-1234 --auto-pr
+
+  # Preview what would happen
+  ma MM-1234 --dry-run
+
+  # Continue a previous session
+  ma MM-1234 --continue "Use React hooks instead"
+
+  # Drop into interactive mode
+  ma MM-1234 --interactive
+
+  # Check workspace status
+  ma status MM-1234
+
+  # Review agent changes
+  ma review MM-1234`,
 		Args:          cobra.RangeArgs(1, 2),
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := resolveWorkspace(cmd.Context(), app, project, args[0]); err != nil {
-				return err
-			}
-			if skipPermissions {
-				if r, ok := app.Runner.(*agent.ClaudeCodeRunner); ok {
-					r.SkipPermissions = true
-				}
-			}
 			opts := RunTicketOptions{
-				TicketID:    args[0],
-				Project:     project,
-				Agent:       agentFlag,
-				AutoPR:      autoPR,
-				Continue:    cont,
-				DryRun:      dryRun,
-				Interactive: interactive,
+				TicketID:     args[0],
+				Project:      project,
+				Agent:        agentFlag,
+				AutoPR:       autoPR,
+				Continue:     cont,
+				DryRun:       dryRun,
+				Interactive:  interactive,
+				SandboxImage: sandboxImage,
+				OutputJSON:   outputFormat == "json",
+			}
+			if headless {
+				opts.AutoPR = true
+				opts.OutputJSON = true
+				opts.Headless = true
 			}
 			if cont && len(args) > 1 {
 				opts.ContinueInput = args[1]
@@ -133,17 +185,44 @@ func newRootCmd(app *App) *cobra.Command {
 		},
 	}
 
+	// Persistent flags (available to all subcommands)
+	rootCmd.PersistentFlags().StringVar(&project, "project", "", "project name (default: auto-detect from current directory)")
+	rootCmd.PersistentFlags().BoolVar(&app.Quiet, "quiet", false, "suppress progress output")
+
+	// Root-only flags
 	rootCmd.Flags().BoolVar(&autoPR, "auto-pr", false, "create PR automatically")
 	rootCmd.Flags().BoolVar(&cont, "continue", false, "resume previous session")
 	rootCmd.Flags().BoolVar(&interactive, "interactive", false, "drop into interactive mode")
+	rootCmd.Flags().BoolVar(&headless, "headless", false, "CI/CD mode: JSON stdout, structured exit codes, auto-PR")
 	rootCmd.Flags().StringVar(&agentFlag, "agent", "", "override default agent")
-	rootCmd.Flags().StringVar(&project, "project", "", "project name (default: auto-detect from current directory)")
 	rootCmd.Flags().BoolVar(&dryRun, "dry-run", false, "show what would be done")
-	rootCmd.Flags().BoolVar(&skipPermissions, "skip-permissions", false, "allow agent to edit files without approval")
+	rootCmd.Flags().StringVar(&sandboxImage, "sandbox-image", "", "override sandbox container image")
+	rootCmd.Flags().StringVar(&outputFormat, "output", "text", "output format: text or json")
+
+	// Resolve workspace for all subcommands that need it
+	rootCmd.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
+		switch cmd.Name() {
+		case "init", "version":
+			return nil
+		}
+		ticketID := ""
+		if len(args) > 0 {
+			ticketID = args[0]
+		}
+		return resolveWorkspace(cmd.Context(), app, project, ticketID)
+	}
 
 	rootCmd.AddCommand(newListCmd(app))
 	rootCmd.AddCommand(newCleanupCmd(app))
 	rootCmd.AddCommand(newSyncCmd(app))
+	rootCmd.AddCommand(newStatusCmd(app))
+	rootCmd.AddCommand(newDiffCmd(app))
+	rootCmd.AddCommand(newReviewCmd(app))
+	rootCmd.AddCommand(newRetryCmd(app))
+	rootCmd.AddCommand(newInitCmd(app))
+	rootCmd.AddCommand(newVersionCmd())
+	rootCmd.AddCommand(newBatchCmd(app))
+	rootCmd.AddCommand(newServeCmd(app))
 
 	return rootCmd
 }
@@ -152,6 +231,8 @@ func newListCmd(app *App) *cobra.Command {
 	return &cobra.Command{
 		Use:           "list",
 		Short:         "List workspaces",
+		Long:          "List all active workspaces managed by ma, showing workspace ID, path, and branch.",
+		Example:       "  ma list",
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -171,6 +252,8 @@ func newCleanupCmd(app *App) *cobra.Command {
 	return &cobra.Command{
 		Use:           "cleanup <workspace-id>",
 		Short:         "Remove a workspace",
+		Long:          "Remove a workspace and its associated worktrees. Runs any post-delete hooks configured for the project.",
+		Example:       "  ma cleanup MM-1234",
 		Args:          cobra.ExactArgs(1),
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -184,6 +267,8 @@ func newSyncCmd(app *App) *cobra.Command {
 	return &cobra.Command{
 		Use:           "sync",
 		Short:         "Sync workspaces",
+		Long:          "Synchronize all workspaces with the upstream repository, pulling latest changes into each workspace branch.",
+		Example:       "  ma sync",
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {

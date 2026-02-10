@@ -25,6 +25,7 @@ type Comment struct {
 type Fetcher interface {
 	Fetch(ctx context.Context, ticketID string) (*Ticket, error)
 	PostComment(ctx context.Context, ticketID string, comment string) error
+	TransitionTicket(ctx context.Context, ticketID string, transitionName string) error
 }
 
 type JIRAFetcher struct {
@@ -132,6 +133,70 @@ func (f *JIRAFetcher) PostComment(ctx context.Context, ticketID string, comment 
 		return fmt.Errorf("JIRA API returned status %d", resp.StatusCode)
 	}
 
+	return nil
+}
+
+func (f *JIRAFetcher) TransitionTicket(ctx context.Context, ticketID string, transitionName string) error {
+	// Step 1: Get available transitions
+	url := f.BaseURL + "/rest/api/3/issue/" + ticketID + "/transitions"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return fmt.Errorf("create request: %w", err)
+	}
+	req.Header.Set("Authorization", f.authHeader())
+
+	resp, err := f.client().Do(req)
+	if err != nil {
+		return fmt.Errorf("get transitions: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("JIRA transitions API returned status %d", resp.StatusCode)
+	}
+
+	var result struct {
+		Transitions []struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+		} `json:"transitions"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		return fmt.Errorf("decode transitions: %w", err)
+	}
+
+	// Step 2: Find matching transition (case-insensitive)
+	var transitionID string
+	for _, t := range result.Transitions {
+		if strings.EqualFold(t.Name, transitionName) {
+			transitionID = t.ID
+			break
+		}
+	}
+	if transitionID == "" {
+		return fmt.Errorf("transition %q not available for %s", transitionName, ticketID)
+	}
+
+	// Step 3: Execute transition
+	payload, _ := json.Marshal(map[string]interface{}{
+		"transition": map[string]string{"id": transitionID},
+	})
+	req2, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(payload))
+	if err != nil {
+		return fmt.Errorf("create transition request: %w", err)
+	}
+	req2.Header.Set("Authorization", f.authHeader())
+	req2.Header.Set("Content-Type", "application/json")
+
+	resp2, err := f.client().Do(req2)
+	if err != nil {
+		return fmt.Errorf("execute transition: %w", err)
+	}
+	defer resp2.Body.Close()
+
+	if resp2.StatusCode < 200 || resp2.StatusCode >= 300 {
+		return fmt.Errorf("JIRA transition API returned status %d", resp2.StatusCode)
+	}
 	return nil
 }
 

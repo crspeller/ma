@@ -199,3 +199,139 @@ func TestBuild_StructureOrder(t *testing.T) {
 		t.Error("comments should appear before instructions")
 	}
 }
+
+// --- Phase 3 new tests ---
+
+func TestBuild_WithContribGuidelines(t *testing.T) {
+	tk := &ticket.Ticket{ID: "MM-100", Summary: "test"}
+	result := Build(tk, Options{
+		ContribGuidelines: "Follow the style guide",
+	})
+	if !strings.Contains(result, "Contribution Guidelines") {
+		t.Errorf("expected Contribution Guidelines section, got:\n%s", result)
+	}
+	if !strings.Contains(result, "Follow the style guide") {
+		t.Errorf("expected guidelines content, got:\n%s", result)
+	}
+}
+
+func TestBuild_WithPreCommitChecks(t *testing.T) {
+	tk := &ticket.Ticket{ID: "MM-100", Summary: "test"}
+	result := Build(tk, Options{
+		PreCommitChecks: []string{"make check-style", "make test"},
+	})
+	if !strings.Contains(result, "Pre-Commit Checks") {
+		t.Errorf("expected Pre-Commit Checks section, got:\n%s", result)
+	}
+	if !strings.Contains(result, "`make check-style`") {
+		t.Errorf("expected check-style command, got:\n%s", result)
+	}
+	if !strings.Contains(result, "`make test`") {
+		t.Errorf("expected test command, got:\n%s", result)
+	}
+}
+
+func TestBuild_WithPRTemplate(t *testing.T) {
+	tk := &ticket.Ticket{ID: "MM-100", Summary: "test"}
+	result := Build(tk, Options{
+		AutoPR:     true,
+		PRTemplate: "## Summary\n\n## Test Plan\n",
+	})
+	if !strings.Contains(result, "## Summary") {
+		t.Errorf("expected PR template Summary section, got:\n%s", result)
+	}
+	if !strings.Contains(result, "## Test Plan") {
+		t.Errorf("expected PR template Test Plan section, got:\n%s", result)
+	}
+	if !strings.Contains(result, "PR template for the body") {
+		t.Errorf("expected PR template instruction, got:\n%s", result)
+	}
+}
+
+func TestBuild_DraftPR(t *testing.T) {
+	tk := &ticket.Ticket{ID: "MM-100", Summary: "test"}
+	result := Build(tk, Options{AutoPR: true, DraftPR: true})
+	if !strings.Contains(result, "--draft") {
+		t.Errorf("expected --draft flag, got:\n%s", result)
+	}
+}
+
+func TestBuild_NoDraftPRByDefault(t *testing.T) {
+	tk := &ticket.Ticket{ID: "MM-100", Summary: "test"}
+	result := Build(tk, Options{AutoPR: true})
+	if strings.Contains(result, "--draft") {
+		t.Errorf("expected no --draft flag by default, got:\n%s", result)
+	}
+}
+
+func TestBuild_JIRALink(t *testing.T) {
+	tk := &ticket.Ticket{ID: "MM-100", Summary: "test"}
+	result := Build(tk, Options{
+		AutoPR:    true,
+		TicketURL: "https://mattermost.atlassian.net/browse/MM-100",
+	})
+	if !strings.Contains(result, "https://mattermost.atlassian.net/browse/MM-100") {
+		t.Errorf("expected JIRA link, got:\n%s", result)
+	}
+}
+
+func TestBuild_MultiRepoGuidance(t *testing.T) {
+	tk := &ticket.Ticket{ID: "MM-100", Summary: "test"}
+	result := Build(tk, Options{
+		MultiRepo: true,
+		Repos:     []string{"mattermost", "enterprise"},
+	})
+	if !strings.Contains(result, "Multi-Repo") {
+		t.Errorf("expected Multi-Repo guidance, got:\n%s", result)
+	}
+}
+
+func TestBuild_MultiRepoSingleRepo(t *testing.T) {
+	// MultiRepo=true but only 1 repo should NOT show multi-repo guidance
+	tk := &ticket.Ticket{ID: "MM-100", Summary: "test"}
+	result := Build(tk, Options{
+		MultiRepo: true,
+		Repos:     []string{"mattermost"},
+	})
+	if strings.Contains(result, "Multi-Repo") {
+		t.Errorf("expected no Multi-Repo guidance with single repo, got:\n%s", result)
+	}
+}
+
+func TestBuild_StructureOrderWithNewSections(t *testing.T) {
+	tk := &ticket.Ticket{
+		ID:      "MM-500",
+		Summary: "SUMMARY_MARKER",
+	}
+
+	result := Build(tk, Options{
+		AutoPR:            true,
+		ContribGuidelines: "GUIDELINES_MARKER",
+		PreCommitChecks:   []string{"CHECK_MARKER"},
+		Repos:             []string{"mattermost", "enterprise"},
+		MultiRepo:         true,
+	})
+
+	guidelinesIdx := strings.Index(result, "GUIDELINES_MARKER")
+	checksIdx := strings.Index(result, "CHECK_MARKER")
+	reposIdx := strings.Index(result, "Workspace layout")
+	multiIdx := strings.Index(result, "Multi-Repo")
+	instructionIdx := strings.Index(result, "gh pr create")
+
+	if guidelinesIdx == -1 || checksIdx == -1 || reposIdx == -1 || multiIdx == -1 || instructionIdx == -1 {
+		t.Fatalf("missing expected content in prompt:\n%s", result)
+	}
+
+	if guidelinesIdx > checksIdx {
+		t.Error("guidelines should appear before checks")
+	}
+	if checksIdx > reposIdx {
+		t.Error("checks should appear before repos")
+	}
+	if reposIdx > multiIdx {
+		t.Error("repos should appear before multi-repo guidance")
+	}
+	if multiIdx > instructionIdx {
+		t.Error("multi-repo guidance should appear before instructions")
+	}
+}

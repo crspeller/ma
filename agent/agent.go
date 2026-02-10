@@ -12,10 +12,13 @@ type RunOptions struct {
 	WorkDir   string
 	Prompt    string
 	SessionID string
+	Quiet     bool // suppress live output streaming
 }
 
 type Result struct {
 	Completed bool
 	Output    string
 	SessionID string
+	PRURLs    []string // PR URLs parsed from agent output
+	ExitCode  int      // container/process exit code (0 = success)
 }

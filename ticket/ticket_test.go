@@ -392,6 +392,96 @@ func TestJIRAFetcher_Fetch_BasicAuthEncoding(t *testing.T) {
 	}
 }
 
+func TestJIRAFetcher_TransitionTicket(t *testing.T) {
+	var transitionReq map[string]interface{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" && strings.HasSuffix(r.URL.Path, "/transitions") {
+			json.NewEncoder(w).Encode(map[string]interface{}{
+				"transitions": []map[string]string{
+					{"id": "21", "name": "In Review"},
+					{"id": "31", "name": "Done"},
+				},
+			})
+			return
+		}
+		if r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/transitions") {
+			json.NewDecoder(r.Body).Decode(&transitionReq)
+			w.WriteHeader(204)
+			return
+		}
+	}))
+	defer srv.Close()
+
+	f := &JIRAFetcher{BaseURL: srv.URL, Email: "a@b.com", APIToken: "tok", Client: srv.Client()}
+	err := f.TransitionTicket(context.Background(), "MM-100", "In Review")
+	if err != nil {
+		t.Fatalf("TransitionTicket failed: %v", err)
+	}
+
+	// Verify the right transition ID was sent
+	transition, ok := transitionReq["transition"].(map[string]interface{})
+	if !ok {
+		t.Fatal("expected transition in request body")
+	}
+	if transition["id"] != "21" {
+		t.Errorf("expected transition ID '21', got %v", transition["id"])
+	}
+}
+
+func TestJIRAFetcher_TransitionTicket_NotFound(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"transitions": []map[string]string{
+				{"id": "21", "name": "In Review"},
+			},
+		})
+	}))
+	defer srv.Close()
+
+	f := &JIRAFetcher{BaseURL: srv.URL, Email: "a@b.com", APIToken: "tok", Client: srv.Client()}
+	err := f.TransitionTicket(context.Background(), "MM-100", "Nonexistent")
+	if err == nil {
+		t.Fatal("expected error for unavailable transition")
+	}
+	if !strings.Contains(err.Error(), "not available") {
+		t.Errorf("expected 'not available' in error, got %q", err.Error())
+	}
+}
+
+func TestJIRAFetcher_TransitionTicket_CaseInsensitive(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" {
+			json.NewEncoder(w).Encode(map[string]interface{}{
+				"transitions": []map[string]string{
+					{"id": "21", "name": "In Review"},
+				},
+			})
+			return
+		}
+		w.WriteHeader(204)
+	}))
+	defer srv.Close()
+
+	f := &JIRAFetcher{BaseURL: srv.URL, Email: "a@b.com", APIToken: "tok", Client: srv.Client()}
+	err := f.TransitionTicket(context.Background(), "MM-100", "in review")
+	if err != nil {
+		t.Fatalf("TransitionTicket should match case-insensitively: %v", err)
+	}
+}
+
+func TestJIRAFetcher_TransitionTicket_APIError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer srv.Close()
+
+	f := &JIRAFetcher{BaseURL: srv.URL, Email: "a@b.com", APIToken: "tok", Client: srv.Client()}
+	err := f.TransitionTicket(context.Background(), "MM-100", "In Review")
+	if err == nil {
+		t.Fatal("expected error for API error response")
+	}
+}
+
 func TestJIRAFetcher_Fetch_MultiParagraphDescription(t *testing.T) {
 	// Test a more complex ADF structure with multiple paragraphs
 	responseBody := `{

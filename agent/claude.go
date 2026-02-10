@@ -1,9 +1,11 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"strings"
@@ -39,11 +41,28 @@ func (r *ClaudeCodeRunner) Run(ctx context.Context, opts RunOptions) (*Result, e
 	cmd.Dir = opts.WorkDir
 	cmd.Stderr = os.Stderr
 
-	output, err := cmd.Output()
+	// Stream stdout in real-time via TeeReader while capturing for JSON parsing
+	stdout, err := cmd.StdoutPipe()
 	if err != nil {
+		return nil, fmt.Errorf("stdout pipe: %w", err)
+	}
+
+	if err := cmd.Start(); err != nil {
+		return nil, fmt.Errorf("start claude: %w", err)
+	}
+
+	var buf bytes.Buffer
+	if opts.Quiet {
+		_, _ = io.Copy(&buf, stdout)
+	} else {
+		_, _ = io.Copy(&buf, io.TeeReader(stdout, os.Stderr))
+	}
+
+	if err := cmd.Wait(); err != nil {
 		return nil, fmt.Errorf("run claude: %w", err)
 	}
 
+	output := buf.Bytes()
 	var parsed struct {
 		ResultText string `json:"result"`
 		SessionID  string `json:"session_id"`
@@ -59,6 +78,7 @@ func (r *ClaudeCodeRunner) Run(ctx context.Context, opts RunOptions) (*Result, e
 		Completed: true,
 		Output:    parsed.ResultText,
 		SessionID: parsed.SessionID,
+		PRURLs:    ParsePRURLs(parsed.ResultText),
 	}, nil
 }
 

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -33,29 +34,41 @@ func ticketPrefix(ticketID string) string {
 	return strings.ToUpper(parts[0])
 }
 
-// ensureDefaultProject checks if the ticket matches a built-in default project template
+// resolveRootPath determines the root directory for a project template.
+// Priority: ProjectRoots map > MattermostRoot (backward compat for "mattermost") > ~/dp.RootDir.
+func resolveRootPath(cfg *config.Config, dp *config.DefaultProject) (string, error) {
+	if root, ok := cfg.ProjectRoots[dp.Name]; ok && root != "" {
+		return root, nil
+	}
+	if dp.Name == "mattermost" && cfg.MattermostRoot != "" {
+		return cfg.MattermostRoot, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("resolve home directory: %w", err)
+	}
+	return filepath.Join(home, dp.RootDir), nil
+}
+
+// ensureDefaultProject checks if the ticket matches a project template (custom or built-in)
 // and bootstraps it if needed (clone repos, init project, configure hooks/copy_paths).
 // Returns the project name if setup succeeded (or already existed), or empty string if
-// no default matches the ticket prefix.
+// no template matches the ticket prefix.
 func ensureDefaultProject(ctx context.Context, cfg *config.Config, ticketID string, coord *coordinator.Coordinator, clone cloneFunc) (string, error) {
 	prefix := ticketPrefix(ticketID)
 	if prefix == "" {
 		return "", nil
 	}
 
-	dp := config.DefaultProjectForPrefix(prefix)
+	dp := config.ProjectForPrefix(cfg, prefix)
 	if dp == nil {
 		return "", nil
 	}
 
 	// Determine root path
-	rootPath := cfg.MattermostRoot
-	if rootPath == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", fmt.Errorf("resolve home directory: %w", err)
-		}
-		rootPath = filepath.Join(home, dp.RootDir)
+	rootPath, err := resolveRootPath(cfg, dp)
+	if err != nil {
+		return "", err
 	}
 
 	// If project already exists, return immediately (idempotent)
@@ -72,10 +85,10 @@ func ensureDefaultProject(ctx context.Context, cfg *config.Config, ticketID stri
 	for _, repo := range dp.Repos {
 		dest := filepath.Join(rootPath, repo.Name)
 		if _, err := os.Stat(dest); err == nil {
-			fmt.Fprintf(os.Stderr, "Repo %s already exists at %s, skipping clone\n", repo.Name, dest)
+			slog.Info("repo already exists, skipping clone", "repo", repo.Name, "path", dest)
 			continue
 		}
-		fmt.Fprintf(os.Stderr, "Cloning %s into %s...\n", repo.CloneURL, dest)
+		slog.Info("cloning repo", "url", repo.CloneURL, "dest", dest)
 		if err := clone(ctx, repo.CloneURL, dest); err != nil {
 			return "", fmt.Errorf("clone %s: %w", repo.Name, err)
 		}
@@ -99,11 +112,26 @@ func ensureDefaultProject(ctx context.Context, cfg *config.Config, ticketID stri
 		return "", fmt.Errorf("save project %s: %w", dp.Name, err)
 	}
 
-	// Warn if mm-ws-setup is not on PATH
-	if _, err := exec.LookPath("mm-ws-setup"); err != nil {
-		fmt.Fprintf(os.Stderr, "Warning: mm-ws-setup not found on PATH; post-create/delete hooks will fail\n")
+	// Warn about missing hook binaries
+	for _, hook := range dp.PostCreateHooks {
+		binary := strings.Fields(hook)[0]
+		if strings.HasPrefix(binary, "./") || filepath.IsAbs(binary) {
+			continue
+		}
+		if _, err := exec.LookPath(binary); err != nil {
+			slog.Warn("hook binary not found on PATH", "binary", binary, "type", "post_create")
+		}
+	}
+	for _, hook := range dp.PostDeleteHooks {
+		binary := strings.Fields(hook)[0]
+		if strings.HasPrefix(binary, "./") || filepath.IsAbs(binary) {
+			continue
+		}
+		if _, err := exec.LookPath(binary); err != nil {
+			slog.Warn("hook binary not found on PATH", "binary", binary, "type", "post_delete")
+		}
 	}
 
-	fmt.Fprintf(os.Stderr, "Project %q initialized at %s\n", dp.Name, rootPath)
+	slog.Info("project initialized", "project", dp.Name, "path", rootPath)
 	return dp.Name, nil
 }

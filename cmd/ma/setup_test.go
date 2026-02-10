@@ -365,3 +365,157 @@ func TestEnsureDefaultProject_InvalidTicket(t *testing.T) {
 		t.Errorf("expected empty name for invalid ticket, got %q", name)
 	}
 }
+
+func TestEnsureDefaultProject_PLGPrefix(t *testing.T) {
+	tmpDir := t.TempDir()
+
+	store := newSetupMockStore()
+	opener := newSetupMockOpener()
+
+	cfg := &config.Config{
+		ProjectRoots: map[string]string{"plugins": tmpDir},
+	}
+
+	var clonedURLs []string
+	clone := func(ctx context.Context, url, dest string) error {
+		clonedURLs = append(clonedURLs, url)
+		if err := os.MkdirAll(dest, 0755); err != nil {
+			return err
+		}
+		return os.MkdirAll(filepath.Join(dest, ".git"), 0755)
+	}
+
+	mmPath := filepath.Join(tmpDir, "mattermost")
+	opener.repos[mmPath] = &setupMockRepo{path: mmPath, defaultBranch: "master"}
+
+	coord := coordinator.New(store, opener)
+
+	name, err := ensureDefaultProject(context.Background(), cfg, "PLG-42", coord, clone)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if name != "plugins" {
+		t.Errorf("expected project name 'plugins', got %q", name)
+	}
+	if len(clonedURLs) != 1 {
+		t.Fatalf("expected 1 clone call (mattermost only), got %d", len(clonedURLs))
+	}
+
+	proj, err := store.LoadProject("plugins")
+	if err != nil {
+		t.Fatalf("project not saved: %v", err)
+	}
+	if proj.Description != "Mattermost plugin development" {
+		t.Errorf("unexpected description: %q", proj.Description)
+	}
+	if _, ok := proj.InjectFiles["CLAUDE.md"]; !ok {
+		t.Error("expected CLAUDE.md in inject_files")
+	}
+}
+
+func TestEnsureDefaultProject_CustomProject(t *testing.T) {
+	tmpDir := t.TempDir()
+
+	store := newSetupMockStore()
+	opener := newSetupMockOpener()
+
+	cfg := &config.Config{
+		ProjectRoots: map[string]string{"custom-proj": tmpDir},
+		Projects: map[string]*config.CustomProject{
+			"CUSTOM": {
+				Name:     "custom-proj",
+				RootDir:  "custom-proj",
+				Repos:    []config.CustomRepo{{URL: "git@example.com:repo.git", Name: "repo"}},
+				ClaudeMD: "# Custom",
+			},
+		},
+	}
+
+	var clonedURLs []string
+	clone := func(ctx context.Context, url, dest string) error {
+		clonedURLs = append(clonedURLs, url)
+		if err := os.MkdirAll(dest, 0755); err != nil {
+			return err
+		}
+		return os.MkdirAll(filepath.Join(dest, ".git"), 0755)
+	}
+
+	repoPath := filepath.Join(tmpDir, "repo")
+	opener.repos[repoPath] = &setupMockRepo{path: repoPath, defaultBranch: "main"}
+
+	coord := coordinator.New(store, opener)
+
+	name, err := ensureDefaultProject(context.Background(), cfg, "CUSTOM-123", coord, clone)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if name != "custom-proj" {
+		t.Errorf("expected project name 'custom-proj', got %q", name)
+	}
+	if len(clonedURLs) != 1 {
+		t.Fatalf("expected 1 clone call, got %d", len(clonedURLs))
+	}
+
+	proj, err := store.LoadProject("custom-proj")
+	if err != nil {
+		t.Fatalf("project not saved: %v", err)
+	}
+	if proj.InjectFiles["CLAUDE.md"] != "# Custom" {
+		t.Errorf("expected CLAUDE.md from claude_md shorthand, got %q", proj.InjectFiles["CLAUDE.md"])
+	}
+}
+
+func TestResolveRootPath_ProjectRootsOverride(t *testing.T) {
+	cfg := &config.Config{
+		ProjectRoots: map[string]string{"plugins": "/custom/plugins"},
+	}
+	dp := config.DefaultProjectForPrefix("PLG")
+	root, err := resolveRootPath(cfg, dp)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if root != "/custom/plugins" {
+		t.Errorf("expected '/custom/plugins', got %q", root)
+	}
+}
+
+func TestResolveRootPath_MattermostRootBackwardCompat(t *testing.T) {
+	cfg := &config.Config{MattermostRoot: "/old/mm/path"}
+	dp := config.DefaultProjectForPrefix("MM")
+	root, err := resolveRootPath(cfg, dp)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if root != "/old/mm/path" {
+		t.Errorf("expected '/old/mm/path', got %q", root)
+	}
+}
+
+func TestResolveRootPath_ProjectRootsOverridesMattermostRoot(t *testing.T) {
+	cfg := &config.Config{
+		MattermostRoot: "/old/mm/path",
+		ProjectRoots:   map[string]string{"mattermost": "/new/mm/path"},
+	}
+	dp := config.DefaultProjectForPrefix("MM")
+	root, err := resolveRootPath(cfg, dp)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if root != "/new/mm/path" {
+		t.Errorf("expected ProjectRoots to take priority, got %q", root)
+	}
+}
+
+func TestResolveRootPath_DefaultFallback(t *testing.T) {
+	cfg := &config.Config{}
+	dp := config.DefaultProjectForPrefix("PLG")
+	root, err := resolveRootPath(cfg, dp)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	home, _ := os.UserHomeDir()
+	expected := filepath.Join(home, "ma-plugins")
+	if root != expected {
+		t.Errorf("expected default '%s', got %q", expected, root)
+	}
+}

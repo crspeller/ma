@@ -13,10 +13,12 @@ Two CLIs in one module: `ma` orchestrates JIRA tickets through coding agents, `c
 cmd/ma/          ma CLI entry point + App orchestrator
 cmd/co/          co CLI entry point
 cmd/mm-ws-setup/ Mattermost workspace setup hook (ports, config, docker/DB)
-agent/           Runner interface, ClaudeCodeRunner (wraps claude CLI)
+agent/           Runner interface, ClaudeCodeRunner, DockerRunner (wraps claude CLI)
 ticket/          Fetcher interface, JIRAFetcher (REST API v3, ADF parsing)
 prompt/          Build() — markdown prompt from ticket context
-config/          Config loading (~/.config/ma/config.yaml), env overrides
+config/          Config loading (~/.config/ma/config.yaml), env overrides, project templates
+sandbox/         Docker container lifecycle (image pull, run command building)
+docker/          Dockerfiles for sandbox images (base + mobile variant)
 workspace/       Manager interface, DefaultManager, CoordinatorManager (bridges to coordinator)
 coordinator/     Library API for worktree-based workspace management
 internal/git/    Git abstraction (go-git)
@@ -33,7 +35,13 @@ Root package exports shared types: Project, Workspace, errors.
 The `App` struct in `cmd/ma/app.go` wires config, fetcher, runner, and workspace manager. `workspace.CoordinatorManager` adapts the `workspace.Manager` interface to `coordinator.Coordinator`.
 
 ### Auto-setup from ticket prefix
-When no `--project` flag is given and cwd is not in a project, `resolveWorkspace` extracts the ticket prefix (e.g. "MM" from "MM-1234") and looks up a built-in default project template in `config/defaults.go`. If found, it clones repos, initializes the project via the coordinator, and configures hooks/copy_paths/inject_files. The Mattermost template (prefix "MM") is the first default. `config.Config.MattermostRoot` overrides the default clone directory (`~/ma-mattermost`).
+When no `--project` flag is given and cwd is not in a project, `resolveWorkspace` extracts the ticket prefix (e.g. "MM" from "MM-1234") and looks up a project template via `config.ProjectForPrefix(cfg, prefix)`. This checks custom projects from user config first, then built-in defaults in `config/defaults.go`. If found, it clones repos, initializes the project via the coordinator, and configures hooks/copy_paths/inject_files.
+
+**Built-in templates:** MM (mattermost), PLG (plugins), MOB (mobile), WEB (webapp), DOC (docs). Each has its own CLAUDE.md, repos, and optional container image.
+
+**Root directory resolution** (`resolveRootPath`): `config.ProjectRoots[name]` > `config.MattermostRoot` (backward compat for "mattermost") > `~/dp.RootDir`.
+
+**Custom project templates** can be defined in `~/.config/ma/config.yaml` under `projects:` map. The `claude_md` shorthand populates `inject_files["CLAUDE.md"]`. Custom projects are checked before built-in defaults, allowing overrides.
 
 ## Key interfaces
 - `agent.Runner` — `Run()`, `Continue()`, `Interactive()` (impl: ClaudeCodeRunner)
