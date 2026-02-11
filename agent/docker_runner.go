@@ -89,9 +89,9 @@ func (r *DockerRunner) Continue(ctx context.Context, sessionID string, prompt st
 }
 
 func (r *DockerRunner) Interactive(ctx context.Context, workDir string, sessionID string, initialPrompt string) error {
-	var args []string
+	args := []string{"claude", "--dangerously-skip-permissions"}
 	if sessionID != "" {
-		args = []string{"claude", "--resume", sessionID}
+		args = append(args, "--resume", sessionID)
 	} else if initialPrompt != "" {
 		// Write prompt file for interactive mode too
 		promptPath := filepath.Join(workDir, sandbox.PromptFileName)
@@ -99,9 +99,7 @@ func (r *DockerRunner) Interactive(ctx context.Context, workDir string, sessionI
 			return fmt.Errorf("write prompt file: %w", err)
 		}
 		defer os.Remove(promptPath)
-		args = []string{"claude", initialPrompt}
-	} else {
-		args = []string{"claude"}
+		args = append(args, initialPrompt)
 	}
 
 	cmd, err := r.Container.Command(ctx, args, true)

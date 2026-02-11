@@ -91,6 +91,9 @@ func (r *ClaudeCodeRunner) Continue(ctx context.Context, sessionID string, promp
 
 func (r *ClaudeCodeRunner) Interactive(ctx context.Context, workDir string, sessionID string, initialPrompt string) error {
 	var args []string
+	if r.SkipPermissions {
+		args = append(args, "--dangerously-skip-permissions")
+	}
 	if sessionID != "" {
 		args = append(args, "--resume", sessionID)
 	} else if initialPrompt != "" {

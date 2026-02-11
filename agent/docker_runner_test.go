@@ -132,7 +132,7 @@ func TestDockerRunner_Interactive_ResumeCommand(t *testing.T) {
 	}
 
 	// Resume interactive command
-	args := []string{"claude", "--resume", "sess-abc"}
+	args := []string{"claude", "--dangerously-skip-permissions", "--resume", "sess-abc"}
 	cmd, err := container.Command(context.Background(), args, true)
 	if err != nil {
 		t.Fatalf("Command failed: %v", err)
@@ -143,8 +143,8 @@ func TestDockerRunner_Interactive_ResumeCommand(t *testing.T) {
 	if !strings.Contains(fullArgs, "-it") {
 		t.Errorf("expected -it for interactive mode, got: %s", fullArgs)
 	}
-	if !strings.Contains(fullArgs, "claude --resume sess-abc") {
-		t.Errorf("expected claude --resume sess-abc, got: %s", fullArgs)
+	if !strings.Contains(fullArgs, "claude --dangerously-skip-permissions --resume sess-abc") {
+		t.Errorf("expected claude --dangerously-skip-permissions --resume sess-abc, got: %s", fullArgs)
 	}
 }
 
@@ -160,8 +160,8 @@ func TestDockerRunner_Interactive_NewSession(t *testing.T) {
 		WorkspacePath: workDir,
 	}
 
-	// New interactive session (just "claude")
-	args := []string{"claude"}
+	// New interactive session
+	args := []string{"claude", "--dangerously-skip-permissions"}
 	cmd, err := container.Command(context.Background(), args, true)
 	if err != nil {
 		t.Fatalf("Command failed: %v", err)
@@ -171,8 +171,8 @@ func TestDockerRunner_Interactive_NewSession(t *testing.T) {
 	if !strings.Contains(fullArgs, "-it") {
 		t.Errorf("expected -it for interactive mode, got: %s", fullArgs)
 	}
-	if !strings.HasSuffix(fullArgs, " claude") {
-		t.Errorf("expected command to end with 'claude', got: %s", fullArgs)
+	if !strings.Contains(fullArgs, "claude --dangerously-skip-permissions") {
+		t.Errorf("expected claude --dangerously-skip-permissions, got: %s", fullArgs)
 	}
 }
 
