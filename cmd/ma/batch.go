@@ -47,6 +47,7 @@ func newBatchCmd(app *App) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:           "batch <ticket-1> [ticket-2] ...",
 		Short:         "Process multiple tickets in parallel",
+		GroupID:       "infra",
 		Args:          cobra.MinimumNArgs(1),
 		SilenceUsage:  true,
 		SilenceErrors: true,

@@ -34,8 +34,9 @@ func newInitCmd(_ *App) *cobra.Command {
 	var opts initOptions
 
 	cmd := &cobra.Command{
-		Use:   "init",
-		Short: "Set up ma for first use",
+		Use:     "init",
+		Short:   "Set up ma for first use",
+		GroupID: "setup",
 		Long: `First-time setup for ma.
 
 Configures JIRA credentials, verifies prerequisites (GitHub CLI, Docker),

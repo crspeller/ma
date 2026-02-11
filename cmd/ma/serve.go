@@ -15,6 +15,7 @@ func newServeCmd(app *App) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:           "serve",
 		Short:         "Start webhook receiver for JIRA events",
+		GroupID:       "infra",
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {

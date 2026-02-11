@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -10,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/christopher/co"
+	co "github.com/christopher/co"
 	"github.com/christopher/co/agent"
 	"github.com/christopher/co/config"
 	"github.com/christopher/co/coordinator"
@@ -36,7 +37,6 @@ type App struct {
 type RunTicketOptions struct {
 	TicketID      string
 	Project       string
-	Agent         string
 	AutoPR        bool
 	Continue      bool
 	ContinueInput string
@@ -107,8 +107,17 @@ func (a *App) RunTicketWithResult(ctx context.Context, opts RunTicketOptions) (*
 		Metadata:   workspace.Metadata{"ticket_id": tk.ID},
 	})
 	if err != nil {
-		return &RunResult{TicketID: opts.TicketID, Error: err.Error()},
-			exitcode.Wrap(exitcode.WorkspaceError, fmt.Errorf("create workspace: %w", err))
+		if errors.Is(err, co.ErrWorkspaceExists) {
+			fmt.Fprintf(os.Stderr, "Warning: workspace %s already exists, reusing\n", tk.ID)
+			ws, err = a.Workspace.Get(tk.ID)
+			if err != nil {
+				return &RunResult{TicketID: opts.TicketID, Error: err.Error()},
+					exitcode.Wrap(exitcode.WorkspaceError, fmt.Errorf("get existing workspace: %w", err))
+			}
+		} else {
+			return &RunResult{TicketID: opts.TicketID, Error: err.Error()},
+				exitcode.Wrap(exitcode.WorkspaceError, fmt.Errorf("create workspace: %w", err))
+		}
 	}
 
 	// Build runner (construct Docker container with workspace path)
@@ -431,83 +440,6 @@ Review the changes that have been made:
 
 Wait for the developer's questions and feedback.`
 
-func (a *App) ShowProjectOverview(ctx context.Context) error {
-	if a.Workspace == nil {
-		return fmt.Errorf("no project found; run 'ma init' first or specify a ticket ID")
-	}
-
-	fmt.Printf("Project: %s\n", a.ProjectName)
-	if a.ProjectRoot != "" {
-		fmt.Printf("Root:    %s\n", a.ProjectRoot)
-	}
-	fmt.Println()
-
-	workspaces, err := a.Workspace.List()
-	if err != nil {
-		return err
-	}
-
-	if len(workspaces) == 0 {
-		fmt.Println("No workspaces")
-		return nil
-	}
-
-	fmt.Printf("Workspaces (%d):\n", len(workspaces))
-	for _, ws := range workspaces {
-		fmt.Printf("\n  %s\n", ws.Name)
-		fmt.Printf("    Path:   %s\n", ws.Path)
-		fmt.Printf("    Branch: %s\n", workspace.ExtractBranchName(ws))
-		if sid := ws.Metadata["session_id"]; sid != "" {
-			fmt.Printf("    Session: %s\n", sid)
-		}
-		if prURLs := ws.Metadata["pr_urls"]; prURLs != "" {
-			for _, url := range strings.Split(prURLs, ",") {
-				fmt.Printf("    PR:     %s\n", url)
-			}
-		}
-	}
-
-	return nil
-}
-
-func (a *App) ShowStatus(ctx context.Context, ticketID string) error {
-	if a.Workspace == nil {
-		return fmt.Errorf("no project found; run 'ma init' first")
-	}
-
-	ws, err := a.Workspace.Get(ticketID)
-	if err != nil {
-		return fmt.Errorf("workspace %q not found; run the ticket first", ticketID)
-	}
-
-	fmt.Printf("Ticket:    %s\n", ticketID)
-	fmt.Printf("Workspace: %s\n", ws.Path)
-	fmt.Printf("Branch:    %s\n", workspace.ExtractBranchName(ws))
-
-	if sid := ws.Metadata["session_id"]; sid != "" {
-		fmt.Printf("Session:   %s\n", sid)
-	} else {
-		fmt.Printf("Session:   (none)\n")
-	}
-
-	if prURLs := ws.Metadata["pr_urls"]; prURLs != "" {
-		for _, url := range strings.Split(prURLs, ",") {
-			fmt.Printf("PR:        %s\n", url)
-			if status := queryPRStatus(ctx, url); status != "" {
-				fmt.Printf("PR Status: %s\n", status)
-			}
-		}
-	} else {
-		fmt.Printf("PR:        (none)\n")
-	}
-
-	if diffStat := gitDiffStat(ctx, ws.Path); diffStat != "" {
-		fmt.Printf("\nChanges:\n%s\n", diffStat)
-	}
-
-	return nil
-}
-
 func (a *App) ShowDiff(ctx context.Context, ticketID string, statOnly bool) error {
 	if a.Workspace == nil {
 		return fmt.Errorf("no project found; run 'ma init' first")
@@ -565,58 +497,6 @@ func (a *App) ReviewTicket(ctx context.Context, ticketID string) error {
 	}
 
 	return runner.Interactive(ctx, ws.Path, "", reviewPrompt)
-}
-
-func (a *App) RetryTicket(ctx context.Context, ticketID string, imageOverride string) error {
-	if a.Workspace == nil {
-		return fmt.Errorf("no project found; run 'ma init' first")
-	}
-
-	ws, err := a.Workspace.Get(ticketID)
-	if err != nil {
-		return fmt.Errorf("workspace %q not found; run the ticket first", ticketID)
-	}
-
-	tk, err := a.Fetcher.Fetch(ctx, ticketID)
-	if err != nil {
-		return fmt.Errorf("fetch ticket: %w", err)
-	}
-
-	runner := a.runner(ws.Path, imageOverride)
-
-	if dr, ok := runner.(*agent.DockerRunner); ok {
-		if err := dr.Container.Ensure(ctx); err != nil {
-			return fmt.Errorf("ensure sandbox image: %w", err)
-		}
-	}
-
-	promptOpts := prompt.Options{AutoPR: true}
-	if repos, err := listRepoDirs(ws.Path); err == nil {
-		promptOpts.Repos = repos
-	}
-	p := prompt.Build(tk, promptOpts)
-
-	if !a.Quiet {
-		fmt.Fprintf(os.Stderr, "Retrying agent in %s...\n", ws.Path)
-	}
-	result, err := runner.Run(ctx, agent.RunOptions{
-		WorkDir: ws.Path,
-		Prompt:  p,
-		Quiet:   a.Quiet,
-	})
-	if err != nil {
-		return fmt.Errorf("run agent: %w", err)
-	}
-
-	if result.Output != "" {
-		fmt.Fprintln(os.Stdout, result.Output)
-	}
-
-	if result.SessionID != "" {
-		a.Workspace.UpdateMetadata(ticketID, workspace.Metadata{"session_id": result.SessionID})
-	}
-
-	return nil
 }
 
 func listRepoDirs(wsPath string) ([]string, error) {

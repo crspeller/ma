@@ -29,10 +29,21 @@ testutil/        Shared test helpers (temp repos, filesystem assertions)
 
 Root package exports shared types: Project, Workspace, errors.
 
-## ma flow
-`Fetch JIRA ticket → Build prompt → Create workspace (via coordinator) → Run agent → Save session metadata`
+## ma commands
 
-The `App` struct in `cmd/ma/app.go` wires config, fetcher, runner, and workspace manager. Both CLIs use the same DI pattern: an `App` struct holds dependencies, `NewRootCmd(app)` constructs the command tree, and subcommands are created via constructor functions (not `init()`). Both CLIs support `--output json`, `SilenceUsage/SilenceErrors`, and shared `exitcode` package for structured exit codes.
+Modes are top-level commands grouped by function:
+
+**Agent Commands:** `run`, `interactive`, `continue`, `review`
+**Workspace Commands:** `diff`, `rm` (aliases: `cleanup`, `delete`), `sync`
+**Infrastructure Commands:** `batch`, `serve`
+**Setup Commands:** `init`, `version`
+
+Bare `ma` shows a dashboard; `ma <ticket-id>` is shorthand for `ma run <ticket-id>`. The `run` command reuses existing workspaces (warns + continues) instead of erroring. The `continue` command disambiguates its single argument: ticket IDs (matching `PREFIX-NUMBER`) are treated as workspace identifiers, anything else is treated as a message with cwd inference.
+
+## ma flow
+`Fetch JIRA ticket → Build prompt → Create workspace (via coordinator, reuse if exists) → Run agent → Save session metadata`
+
+The `App` struct in `cmd/ma/app.go` wires config, fetcher, runner, and workspace manager. Both CLIs use the same DI pattern: an `App` struct holds dependencies, `NewRootCmd(app)` constructs the command tree, and subcommands are created via constructor functions (not `init()`). Both CLIs support `--output json` (`-o`), `--quiet` (`-q`), `SilenceUsage/SilenceErrors`, and shared `exitcode` package for structured exit codes.
 
 ### Auto-setup from ticket prefix
 When no `--project` flag is given and cwd is not in a project, `resolveWorkspace` extracts the ticket prefix (e.g. "MM" from "MM-1234") and looks up a project template via `config.ProjectForPrefix(cfg, prefix)`. This checks custom projects from user config first, then built-in defaults in `config/defaults.go`. If found, it clones repos, initializes the project via the coordinator, and configures hooks/copy_paths/inject_files.

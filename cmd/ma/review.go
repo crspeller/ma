@@ -8,8 +8,9 @@ import (
 
 func newReviewCmd(app *App) *cobra.Command {
 	return &cobra.Command{
-		Use:   "review [ticket-id]",
-		Short: "Review agent changes interactively",
+		Use:     "review [ticket-id]",
+		Short:   "Review agent changes interactively",
+		GroupID: "agent",
 		Long: `Open an interactive agent session in the workspace for reviewing changes.
 
 If an existing session is found, it resumes that session.

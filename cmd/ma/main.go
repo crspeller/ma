@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"os"
 
@@ -160,95 +159,60 @@ func completeWorkspaceNames(app *App) func(*cobra.Command, []string, string) ([]
 
 func newRootCmd(app *App) *cobra.Command {
 	var (
-		autoPR       bool
-		cont         bool
-		interactive  bool
-		headless     bool
-		agentFlag    string
 		project      string
-		dryRun       bool
-		sandboxImage string
 		outputFormat string
 	)
 
 	rootCmd := &cobra.Command{
 		Use:   "ma [ticket-id]",
-		Short: "Run an agent on a JIRA ticket",
+		Short: "JIRA-driven coding agent orchestrator",
 		Long: `ma orchestrates JIRA tickets through coding agents.
 
-Run with no arguments to list workspaces.
+Run with no arguments to show the dashboard.
+Given a ticket ID, ma runs the agent (shorthand for 'ma run <ticket-id>').
 
-Given a ticket ID, ma fetches the ticket, creates an isolated workspace,
-and runs a coding agent inside a Docker sandbox to implement the ticket.
-
-The agent can create PRs, run tests, and follow project-specific guidelines
-automatically.`,
-		Example: `  # List all workspaces
+Use subcommands for specific operations: run, interactive, continue, review.`,
+		Example: `  # Show dashboard
   ma
 
-  # Run agent on a ticket
+  # Run agent on a ticket (shorthand)
   ma MM-1234
 
-  # Run with automatic PR creation
-  ma MM-1234 --auto-pr
+  # Run with flags
+  ma run MM-1234 --auto-pr --headless
 
-  # Preview what would happen
-  ma MM-1234 --dry-run
-
-  # Continue a previous session
-  ma MM-1234 --continue "Use React hooks instead"
-
-  # Drop into interactive mode
-  ma MM-1234 --interactive
-
-  # Check workspace status
-  ma status MM-1234
+  # Interactive and continue sessions
+  ma interactive MM-1234
+  ma continue MM-1234 "Use React hooks instead"
 
   # Review agent changes
-  ma review MM-1234`,
-		Args:          cobra.MaximumNArgs(2),
+  ma review MM-1234
+
+  # Workspace management
+  ma rm MM-1234
+  ma diff MM-1234`,
+		Args:          cobra.MaximumNArgs(1),
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 0 {
-				return runListWorkspaces(cmd, app, outputFormat)
+				return runDashboard(cmd, app, outputFormat)
 			}
-			opts := RunTicketOptions{
-				TicketID:     args[0],
-				Project:      project,
-				Agent:        agentFlag,
-				AutoPR:       autoPR,
-				Continue:     cont,
-				DryRun:       dryRun,
-				Interactive:  interactive,
-				SandboxImage: sandboxImage,
-				OutputJSON:   outputFormat == "json",
+			// Single arg: if it looks like a ticket ID, run it
+			if ticketPrefix(args[0]) != "" {
+				return app.RunTicket(cmd.Context(), RunTicketOptions{
+					TicketID:   args[0],
+					OutputJSON: outputFormat == "json",
+				})
 			}
-			if headless {
-				opts.AutoPR = true
-				opts.OutputJSON = true
-				opts.Headless = true
-			}
-			if cont && len(args) > 1 {
-				opts.ContinueInput = args[1]
-			}
-			return app.RunTicket(cmd.Context(), opts)
+			return fmt.Errorf("unknown command %q; run 'ma --help' for usage", args[0])
 		},
 	}
 
 	// Persistent flags (available to all subcommands)
 	rootCmd.PersistentFlags().StringVarP(&project, "project", "p", "", "project name (default: auto-detect from current directory)")
-	rootCmd.PersistentFlags().BoolVar(&app.Quiet, "quiet", false, "suppress progress output")
-
-	// Root-only flags
-	rootCmd.Flags().BoolVar(&autoPR, "auto-pr", false, "create PR automatically")
-	rootCmd.Flags().BoolVar(&cont, "continue", false, "resume previous session")
-	rootCmd.Flags().BoolVar(&interactive, "interactive", false, "drop into interactive mode")
-	rootCmd.Flags().BoolVar(&headless, "headless", false, "CI/CD mode: JSON stdout, structured exit codes, auto-PR")
-	rootCmd.Flags().StringVar(&agentFlag, "agent", "", "override default agent")
-	rootCmd.Flags().BoolVar(&dryRun, "dry-run", false, "show what would be done")
-	rootCmd.Flags().StringVar(&sandboxImage, "sandbox-image", "", "override sandbox container image")
-	rootCmd.PersistentFlags().StringVar(&outputFormat, "output", "text", "output format: text or json")
+	rootCmd.PersistentFlags().BoolVarP(&app.Quiet, "quiet", "q", false, "suppress progress output")
+	rootCmd.PersistentFlags().StringVarP(&outputFormat, "output", "o", "text", "output format: text or json")
 
 	// Resolve workspace for all subcommands that need it
 	rootCmd.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
@@ -268,128 +232,37 @@ automatically.`,
 		return resolveWorkspace(cmd.Context(), app, project, ticketID)
 	}
 
-	rootCmd.AddCommand(newListCmd(app, &outputFormat))
-	rootCmd.AddCommand(newCleanupCmd(app))
-	rootCmd.AddCommand(newSyncCmd(app))
-	rootCmd.AddCommand(newStatusCmd(app))
-	rootCmd.AddCommand(newDiffCmd(app))
+	// Command groups
+	rootCmd.AddGroup(
+		&cobra.Group{ID: "agent", Title: "Agent Commands:"},
+		&cobra.Group{ID: "workspace", Title: "Workspace Commands:"},
+		&cobra.Group{ID: "infra", Title: "Infrastructure Commands:"},
+		&cobra.Group{ID: "setup", Title: "Setup Commands:"},
+	)
+
+	// Agent commands
+	rootCmd.AddCommand(newRunCmd(app, &outputFormat))
+	rootCmd.AddCommand(newInteractiveCmd(app))
+	rootCmd.AddCommand(newContinueCmd(app))
 	rootCmd.AddCommand(newReviewCmd(app))
-	rootCmd.AddCommand(newRetryCmd(app))
-	rootCmd.AddCommand(newInitCmd(app))
-	rootCmd.AddCommand(newVersionCmd())
+
+	// Workspace commands
+	rootCmd.AddCommand(newDiffCmd(app))
+	rootCmd.AddCommand(newRmCmd(app))
+	rootCmd.AddCommand(newSyncCmd(app))
+
+	// Infrastructure commands
 	rootCmd.AddCommand(newBatchCmd(app))
 	rootCmd.AddCommand(newServeCmd(app))
 
+	// Setup commands
+	rootCmd.AddCommand(newInitCmd(app))
+	rootCmd.AddCommand(newVersionCmd())
+
+	// Hidden aliases
+	rootCmd.AddCommand(newListCmd(app, &outputFormat))
+
 	return rootCmd
-}
-
-type listEntry struct {
-	Name    string `json:"name"`
-	Project string `json:"project"`
-	Path    string `json:"path"`
-	Branch  string `json:"branch"`
-}
-
-func runListWorkspaces(cmd *cobra.Command, app *App, outputFormat string) error {
-	w := cmd.OutOrStdout()
-
-	// Collect entries grouped by project (preserving order)
-	type projectGroup struct {
-		Name    string
-		Entries []listEntry
-	}
-	var groups []projectGroup
-
-	if app.Workspace != nil {
-		// Single project context
-		workspaces, err := app.ListWorkspaces()
-		if err != nil {
-			return err
-		}
-		g := projectGroup{Name: app.ProjectName}
-		for _, ws := range workspaces {
-			g.Entries = append(g.Entries, listEntry{
-				Name:    ws.Name,
-				Project: app.ProjectName,
-				Path:    ws.Path,
-				Branch:  workspace.ExtractBranchName(ws),
-			})
-		}
-		groups = append(groups, g)
-	} else {
-		// No project context — list across all projects
-		store, err := storage.DefaultStore()
-		if err != nil {
-			return fmt.Errorf("open store: %w", err)
-		}
-		names, err := store.ListProjects()
-		if err != nil {
-			return err
-		}
-		if len(names) == 0 {
-			if outputFormat == "json" {
-				fmt.Fprintln(w, "[]")
-			} else {
-				fmt.Fprintln(w, "No projects found")
-			}
-			return nil
-		}
-		opener := git.NewGoGitOpener()
-		coord := coordinator.New(store, opener)
-		for _, name := range names {
-			proj, err := store.LoadProject(name)
-			if err != nil {
-				continue
-			}
-			g := projectGroup{Name: name}
-			for _, ws := range coord.ListWorkspaces(proj) {
-				branch := ""
-				for _, rs := range ws.RepoStates {
-					if rs.BranchName != "" {
-						branch = rs.BranchName
-						break
-					}
-				}
-				g.Entries = append(g.Entries, listEntry{
-					Name:    ws.Name,
-					Project: name,
-					Path:    ws.Path,
-					Branch:  branch,
-				})
-			}
-			groups = append(groups, g)
-		}
-	}
-
-	if outputFormat == "json" {
-		var all []listEntry
-		for _, g := range groups {
-			all = append(all, g.Entries...)
-		}
-		if all == nil {
-			all = []listEntry{}
-		}
-		data, _ := json.MarshalIndent(all, "", "  ")
-		fmt.Fprintln(w, string(data))
-		return nil
-	}
-
-	for i, g := range groups {
-		if i > 0 {
-			fmt.Fprintln(w)
-		}
-		if len(g.Entries) == 0 {
-			fmt.Fprintf(w, "Project '%s': (no workspaces)\n", g.Name)
-			continue
-		}
-		fmt.Fprintf(w, "Workspaces in project '%s':\n\n", g.Name)
-		for _, e := range g.Entries {
-			fmt.Fprintf(w, "  %s\n", e.Name)
-			fmt.Fprintf(w, "    Path:   %s\n", e.Path)
-			fmt.Fprintf(w, "    Branch: %s\n", e.Branch)
-		}
-	}
-	return nil
 }
 
 func newListCmd(app *App, outputFormat *string) *cobra.Command {
@@ -399,24 +272,26 @@ func newListCmd(app *App, outputFormat *string) *cobra.Command {
 		Short:         "List workspaces",
 		Long:          "List all active workspaces managed by ma, showing workspace name, project, path, and branch.",
 		Example:       "  ma list",
+		Hidden:        true,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runListWorkspaces(cmd, app, *outputFormat)
+			return runDashboard(cmd, app, *outputFormat)
 		},
 	}
 }
 
-func newCleanupCmd(app *App) *cobra.Command {
+func newRmCmd(app *App) *cobra.Command {
 	return &cobra.Command{
-		Use:     "cleanup [workspace-id]",
-		Aliases: []string{"rm", "delete"},
+		Use:     "rm [ticket-id]",
+		Aliases: []string{"cleanup", "delete"},
 		Short:   "Remove a workspace",
 		Long: `Remove a workspace and its associated worktrees. Runs any post-delete hooks configured for the project.
 
 Without arguments, infers the workspace from the current directory.`,
-		Example: `  ma cleanup MM-1234
-  ma cleanup`,
+		Example: `  ma rm MM-1234
+  ma rm`,
+		GroupID:           "workspace",
 		Args:              cobra.MaximumNArgs(1),
 		ValidArgsFunction: completeWorkspaceNames(app),
 		SilenceUsage:      true,
@@ -440,6 +315,7 @@ func newSyncCmd(app *App) *cobra.Command {
 	return &cobra.Command{
 		Use:           "sync",
 		Short:         "Sync workspaces",
+		GroupID:       "workspace",
 		Long:          "Synchronize all workspaces with the upstream repository, pulling latest changes into each workspace branch.",
 		Example:       "  ma sync",
 		SilenceUsage:  true,

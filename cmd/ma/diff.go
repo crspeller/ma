@@ -10,8 +10,9 @@ func newDiffCmd(app *App) *cobra.Command {
 	var stat bool
 
 	cmd := &cobra.Command{
-		Use:   "diff [ticket-id]",
-		Short: "Show changes made by the agent",
+		Use:     "diff [ticket-id]",
+		Short:   "Show changes made by the agent",
+		GroupID: "workspace",
 		Long: `Show git diff across all repositories in the workspace.
 
 Without arguments, infers the workspace from the current directory.`,

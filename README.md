@@ -3,9 +3,11 @@
 JIRA-driven coding agent orchestrator. Fetches a ticket, creates an isolated worktree workspace, runs a coding agent inside a Docker sandbox, and optionally creates a PR — all in one command.
 
 ```bash
-ma MM-12345                # fetch ticket → workspace → sandbox → agent
-ma MM-12345 --auto-pr      # same, plus auto-create a draft PR
-ma MM-12345 --headless      # CI mode: JSON output, auto-PR, structured exit codes
+ma MM-12345                     # fetch ticket → workspace → sandbox → agent
+ma run MM-12345 --auto-pr       # same, plus auto-create a draft PR
+ma run MM-12345 --headless      # CI mode: JSON output, auto-PR, structured exit codes
+ma interactive MM-12345         # drop into interactive agent session
+ma continue MM-12345 "msg"      # resume previous session with new instructions
 ```
 
 **Requires:** Go 1.22+, [Claude Code](https://docs.anthropic.com/en/docs/claude-code), Docker, JIRA API token ([generate one](https://id.atlassian.com/manage-profile/security/api-tokens))
@@ -42,34 +44,49 @@ The workspace is a set of git worktrees on a branch named `<TICKET-ID>-<slug>`. 
 
 ## Commands
 
+Bare `ma` shows a dashboard overview. `ma <ticket-id>` is shorthand for `ma run`.
+
+**Agent Commands:**
+
 | Command | Description |
 |---------|-------------|
-| `ma <ticket-id>` | Run agent on a JIRA ticket |
-| `ma status <ticket-id>` | Show workspace state, branch, session, PR status |
-| `ma diff <ticket-id>` | Show agent's changes (`--stat` for summary) |
+| `ma run <ticket-id>` | Run agent on a JIRA ticket (reuses existing workspace) |
+| `ma interactive <ticket-id>` | Drop into interactive agent session |
+| `ma continue <ticket-id> [msg]` | Resume previous session, optionally with new instructions |
 | `ma review <ticket-id>` | Interactive review session on agent's changes |
-| `ma retry <ticket-id>` | Re-run agent on existing workspace with fresh prompt |
+
+**Workspace Commands:**
+
+| Command | Description |
+|---------|-------------|
+| `ma diff <ticket-id>` | Show agent's changes (`--stat` for summary) |
+| `ma rm <ticket-id>` | Remove a workspace (aliases: `cleanup`, `delete`) |
+| `ma sync` | Sync workspaces with upstream |
+
+**Infrastructure Commands:**
+
+| Command | Description |
+|---------|-------------|
 | `ma batch <id> [id...]` | Process multiple tickets (`--parallel N`) |
 | `ma serve` | Webhook server for JIRA-triggered automation |
+
+**Setup Commands:**
+
+| Command | Description |
+|---------|-------------|
 | `ma init` | Interactive setup wizard |
-| `ma list` | List active workspaces |
-| `ma cleanup <id>` | Remove a workspace |
-| `ma sync` | Sync workspaces with upstream |
 | `ma version` | Print version info |
 
 ## Key Flags
 
-| Flag | Description |
-|------|-------------|
-| `--auto-pr` | Agent creates a PR when done |
-| `--headless` | CI mode: auto-PR + JSON output + structured exit codes |
-| `--continue [msg]` | Resume previous session, optionally with new instructions |
-| `--interactive` | Drop into interactive agent session |
-| `--output json` | Machine-readable JSON output |
-| `--sandbox-image` | Override Docker sandbox image |
-| `--project` | Force a specific project (default: auto-detect) |
-| `--quiet` | Suppress progress output |
-| `--dry-run` | Preview without running anything |
+| Flag | Scope | Description |
+|------|-------|-------------|
+| `--auto-pr` | `run` | Agent creates a PR when done |
+| `--headless` | `run` | CI mode: auto-PR + JSON output + structured exit codes |
+| `--dry-run` | `run` | Preview without running anything |
+| `-o`, `--output json` | global | Machine-readable JSON output |
+| `-p`, `--project` | global | Force a specific project (default: auto-detect) |
+| `-q`, `--quiet` | global | Suppress progress output |
 
 ## Sandbox
 

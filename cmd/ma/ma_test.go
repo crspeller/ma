@@ -1018,57 +1018,7 @@ func TestFormatJIRAComment(t *testing.T) {
 	}
 }
 
-// --- Phase 6 App method tests ---
-
-func TestShowStatus_ExistingWorkspace(t *testing.T) {
-	fetcher := newMockFetcher()
-	runner := newMockRunner()
-	wsMgr := newMockWorkspaceManager()
-	wsMgr.workspaces["MM-100"] = &co.Workspace{
-		Name: "MM-100",
-		Path: "/tmp/ws/MM-100",
-		Metadata: map[string]string{
-			"session_id": "sess-1",
-			"pr_urls":    "https://github.com/org/repo/pull/42",
-		},
-	}
-
-	app := &App{
-		Config:    &config.Config{Agent: "claude-code"},
-		Fetcher:   fetcher,
-		Runner:    runner,
-		Workspace: wsMgr,
-	}
-
-	err := app.ShowStatus(context.Background(), "MM-100")
-	if err != nil {
-		t.Fatalf("ShowStatus failed: %v", err)
-	}
-}
-
-func TestShowStatus_NoWorkspace(t *testing.T) {
-	app := &App{
-		Config:    &config.Config{Agent: "claude-code"},
-		Workspace: newMockWorkspaceManager(),
-	}
-
-	err := app.ShowStatus(context.Background(), "MM-999")
-	if err == nil {
-		t.Fatal("expected error when workspace not found")
-	}
-	if !strings.Contains(err.Error(), "not found") {
-		t.Errorf("expected 'not found' in error, got %q", err.Error())
-	}
-}
-
-func TestShowStatus_NoWorkspaceManager(t *testing.T) {
-	app := &App{Config: &config.Config{Agent: "claude-code"}}
-
-	err := app.ShowStatus(context.Background(), "MM-100")
-	if err == nil {
-		t.Fatal("expected error when no workspace manager")
-	}
-}
+// --- App method tests ---
 
 func TestShowDiff_NoWorkspace(t *testing.T) {
 	app := &App{
@@ -1165,26 +1115,23 @@ func TestReviewTicket_NoWorkspace(t *testing.T) {
 	}
 }
 
-func TestRetryTicket_FullFlow(t *testing.T) {
+func TestRunTicket_WorkspaceExistsReuse(t *testing.T) {
 	fetcher := newMockFetcher()
 	fetcher.tickets["MM-100"] = &ticket.Ticket{
-		ID:          "MM-100",
-		Summary:     "Retry test",
-		Description: "Test retry flow",
+		ID:      "MM-100",
+		Summary: "Reuse test",
 	}
 
 	runner := newMockRunner()
-	runner.runResult = &agent.Result{
-		Completed: true,
-		Output:    "Retried successfully",
-		SessionID: "sess-retry",
-	}
 	wsMgr := newMockWorkspaceManager()
+
+	// Pre-populate workspace and set createErr to ErrWorkspaceExists
 	wsMgr.workspaces["MM-100"] = &co.Workspace{
 		Name:     "MM-100",
-		Path:     "/tmp/ws/MM-100",
-		Metadata: map[string]string{},
+		Path:     "/tmp/workspaces/MM-100",
+		Metadata: map[string]string{"session_id": "sess-old"},
 	}
+	wsMgr.createErr = co.ErrWorkspaceExists
 
 	app := &App{
 		Config:    &config.Config{Agent: "claude-code"},
@@ -1193,60 +1140,17 @@ func TestRetryTicket_FullFlow(t *testing.T) {
 		Workspace: wsMgr,
 	}
 
-	err := app.RetryTicket(context.Background(), "MM-100", "")
+	ctx := context.Background()
+	err := app.RunTicket(ctx, RunTicketOptions{
+		TicketID: "MM-100",
+	})
 	if err != nil {
-		t.Fatalf("RetryTicket failed: %v", err)
+		t.Fatalf("RunTicket should succeed with existing workspace: %v", err)
 	}
 
-	// Should call Run (fresh session)
+	// Agent should still have been called
 	if len(runner.runCalls) != 1 {
 		t.Fatalf("expected 1 run call, got %d", len(runner.runCalls))
-	}
-
-	// Should save session ID
-	ws, _ := wsMgr.Get("MM-100")
-	if ws.Metadata["session_id"] != "sess-retry" {
-		t.Errorf("expected session_id 'sess-retry', got %q", ws.Metadata["session_id"])
-	}
-
-	// Prompt should include auto-PR
-	if !strings.Contains(runner.runCalls[0].Prompt, "gh pr create") {
-		t.Error("expected retry prompt to include auto-PR instructions")
-	}
-}
-
-func TestRetryTicket_NoWorkspace(t *testing.T) {
-	app := &App{
-		Config:    &config.Config{Agent: "claude-code"},
-		Workspace: newMockWorkspaceManager(),
-	}
-
-	err := app.RetryTicket(context.Background(), "MM-999", "")
-	if err == nil {
-		t.Fatal("expected error when workspace not found")
-	}
-}
-
-func TestRetryTicket_TicketFetchError(t *testing.T) {
-	fetcher := newMockFetcher()
-	fetcher.fetchErr = errors.New("JIRA down")
-
-	wsMgr := newMockWorkspaceManager()
-	wsMgr.workspaces["MM-100"] = &co.Workspace{
-		Name:     "MM-100",
-		Path:     "/tmp/ws/MM-100",
-		Metadata: map[string]string{},
-	}
-
-	app := &App{
-		Config:    &config.Config{Agent: "claude-code"},
-		Fetcher:   fetcher,
-		Workspace: wsMgr,
-	}
-
-	err := app.RetryTicket(context.Background(), "MM-100", "")
-	if err == nil {
-		t.Fatal("expected error when ticket fetch fails")
 	}
 }
 
