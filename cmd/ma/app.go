@@ -10,9 +10,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/christopher/co"
 	"github.com/christopher/co/agent"
 	"github.com/christopher/co/config"
 	"github.com/christopher/co/coordinator"
+	"github.com/christopher/co/exitcode"
 	"github.com/christopher/co/prompt"
 	"github.com/christopher/co/sandbox"
 	"github.com/christopher/co/ticket"
@@ -85,14 +87,14 @@ func (a *App) RunTicketWithResult(ctx context.Context, opts RunTicketOptions) (*
 	tk, err := a.Fetcher.Fetch(ctx, opts.TicketID)
 	if err != nil {
 		return &RunResult{TicketID: opts.TicketID, Error: err.Error()},
-			wrapExit(ExitTicketFetchError, fmt.Errorf("fetch ticket: %w", err))
+			exitcode.Wrap(exitcode.TicketFetchError, fmt.Errorf("fetch ticket: %w", err))
 	}
 
 	// Create workspace
 	if a.Workspace == nil {
 		err := fmt.Errorf("no project found in current directory; run 'co init' first")
 		return &RunResult{TicketID: opts.TicketID, Error: err.Error()},
-			wrapExit(ExitWorkspaceError, err)
+			exitcode.Wrap(exitcode.WorkspaceError, err)
 	}
 	if !a.Quiet {
 		fmt.Fprintf(os.Stderr, "Creating workspace...\n")
@@ -106,7 +108,7 @@ func (a *App) RunTicketWithResult(ctx context.Context, opts RunTicketOptions) (*
 	})
 	if err != nil {
 		return &RunResult{TicketID: opts.TicketID, Error: err.Error()},
-			wrapExit(ExitWorkspaceError, fmt.Errorf("create workspace: %w", err))
+			exitcode.Wrap(exitcode.WorkspaceError, fmt.Errorf("create workspace: %w", err))
 	}
 
 	// Build runner (construct Docker container with workspace path)
@@ -120,7 +122,7 @@ func (a *App) RunTicketWithResult(ctx context.Context, opts RunTicketOptions) (*
 		slog.Info("ensuring sandbox image", "image", dr.Container.Image)
 		if err := dr.Container.Ensure(ctx); err != nil {
 			return &RunResult{TicketID: opts.TicketID, WorkspacePath: ws.Path, Error: err.Error()},
-				wrapExit(ExitSandboxError, fmt.Errorf("ensure sandbox image: %w", err))
+				exitcode.Wrap(exitcode.SandboxError, fmt.Errorf("ensure sandbox image: %w", err))
 		}
 	}
 
@@ -165,7 +167,7 @@ func (a *App) RunTicketWithResult(ctx context.Context, opts RunTicketOptions) (*
 			WorkspacePath: ws.Path,
 			BranchName:    branchName,
 			Error:         err.Error(),
-		}, wrapExit(ExitAgentError, fmt.Errorf("run agent: %w", err))
+		}, exitcode.Wrap(exitcode.GeneralError, fmt.Errorf("run agent: %w", err))
 	}
 
 	// Build run result
@@ -215,7 +217,7 @@ func (a *App) RunTicket(ctx context.Context, opts RunTicketOptions) error {
 	if opts.DryRun {
 		tk, err := a.Fetcher.Fetch(ctx, opts.TicketID)
 		if err != nil {
-			return wrapExit(ExitTicketFetchError, fmt.Errorf("fetch ticket: %w", err))
+			return exitcode.Wrap(exitcode.TicketFetchError, fmt.Errorf("fetch ticket: %w", err))
 		}
 		p := prompt.Build(tk, prompt.Options{AutoPR: opts.AutoPR})
 		if opts.OutputJSON {
@@ -303,8 +305,8 @@ func formatJIRAComment(result *RunResult) string {
 	return b.String()
 }
 
-// defaultProjectForTicket returns the DefaultProject matching the ticket prefix, or nil.
-func defaultProjectForTicket(ticketID string) *config.DefaultProject {
+// defaultProjectForTicket returns the ProjectTemplate matching the ticket prefix, or nil.
+func defaultProjectForTicket(ticketID string) *config.ProjectTemplate {
 	prefix := ticketPrefix(ticketID)
 	if prefix == "" {
 		return nil
@@ -396,21 +398,21 @@ func (a *App) interactiveTicket(ctx context.Context, opts RunTicketOptions) erro
 	return runner.Interactive(ctx, ws.Path, "", p)
 }
 
-func (a *App) ListWorkspaces() ([]*workspace.Workspace, error) {
+func (a *App) ListWorkspaces() ([]*co.Workspace, error) {
 	if a.Workspace == nil {
 		return nil, fmt.Errorf("no project found in current directory; run 'co init' first")
 	}
 	return a.Workspace.List()
 }
 
-func (a *App) CleanupWorkspace(id string) error {
+func (a *App) CleanupWorkspace(ctx context.Context, id string) error {
 	if a.Workspace == nil {
 		return fmt.Errorf("no project found in current directory; run 'co init' first")
 	}
 	if _, err := a.Workspace.Get(id); err != nil {
 		return fmt.Errorf("workspace %q not found; run the ticket first", id)
 	}
-	return a.Workspace.Cleanup(id)
+	return a.Workspace.Cleanup(ctx, id)
 }
 
 func (a *App) SyncWorkspaces(ctx context.Context) error {
@@ -452,9 +454,9 @@ func (a *App) ShowProjectOverview(ctx context.Context) error {
 
 	fmt.Printf("Workspaces (%d):\n", len(workspaces))
 	for _, ws := range workspaces {
-		fmt.Printf("\n  %s\n", ws.ID)
+		fmt.Printf("\n  %s\n", ws.Name)
 		fmt.Printf("    Path:   %s\n", ws.Path)
-		fmt.Printf("    Branch: %s\n", ws.BranchName)
+		fmt.Printf("    Branch: %s\n", workspace.ExtractBranchName(ws))
 		if sid := ws.Metadata["session_id"]; sid != "" {
 			fmt.Printf("    Session: %s\n", sid)
 		}
@@ -480,7 +482,7 @@ func (a *App) ShowStatus(ctx context.Context, ticketID string) error {
 
 	fmt.Printf("Ticket:    %s\n", ticketID)
 	fmt.Printf("Workspace: %s\n", ws.Path)
-	fmt.Printf("Branch:    %s\n", ws.BranchName)
+	fmt.Printf("Branch:    %s\n", workspace.ExtractBranchName(ws))
 
 	if sid := ws.Metadata["session_id"]; sid != "" {
 		fmt.Printf("Session:   %s\n", sid)

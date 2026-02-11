@@ -4,10 +4,10 @@ import (
 	"strings"
 	"testing"
 
+	co "github.com/christopher/co"
 	"github.com/christopher/co/agent"
 	"github.com/christopher/co/config"
 	"github.com/christopher/co/ticket"
-	"github.com/christopher/co/workspace"
 )
 
 func newTestApp() (*App, *mockFetcher, *mockRunner, *mockWorkspaceManager) {
@@ -89,10 +89,10 @@ func TestRootCmd_TicketWithFlags(t *testing.T) {
 func TestRootCmd_ContinueFlag(t *testing.T) {
 	app, _, runner, wsMgr := newTestApp()
 	// Pre-create workspace for continue
-	wsMgr.workspaces["MM-300"] = &workspace.Workspace{
-		ID:       "MM-300",
+	wsMgr.workspaces["MM-300"] = &co.Workspace{
+		Name:     "MM-300",
 		Path:     "/tmp/workspaces/MM-300",
-		Metadata: workspace.Metadata{"session_id": "sess-prev"},
+		Metadata: map[string]string{"session_id": "sess-prev"},
 	}
 
 	cmd := newRootCmd(app)
@@ -115,10 +115,10 @@ func TestRootCmd_InteractiveFlag(t *testing.T) {
 	wsDir := t.TempDir()
 	app, _, runner, wsMgr := newTestApp()
 	// Pre-create workspace for interactive
-	wsMgr.workspaces["MM-400"] = &workspace.Workspace{
-		ID:       "MM-400",
+	wsMgr.workspaces["MM-400"] = &co.Workspace{
+		Name:     "MM-400",
 		Path:     wsDir,
-		Metadata: workspace.Metadata{"session_id": "sess-int"},
+		Metadata: map[string]string{"session_id": "sess-int"},
 	}
 
 	cmd := newRootCmd(app)
@@ -142,10 +142,9 @@ func TestRootCmd_InteractiveFlag(t *testing.T) {
 
 func TestListCmd(t *testing.T) {
 	app, _, _, wsMgr := newTestApp()
-	wsMgr.workspaces["MM-1"] = &workspace.Workspace{
-		ID:         "MM-1",
-		Path:       "/tmp/ws/MM-1",
-		BranchName: "MM-1-branch",
+	wsMgr.workspaces["MM-1"] = &co.Workspace{
+		Name: "MM-1",
+		Path: "/tmp/ws/MM-1",
 	}
 
 	cmd := newRootCmd(app)
@@ -164,7 +163,7 @@ func TestListCmd(t *testing.T) {
 		t.Errorf("expected structured output header, got %q", output)
 	}
 	if !strings.Contains(output, "MM-1") {
-		t.Errorf("expected output to contain workspace ID 'MM-1', got %q", output)
+		t.Errorf("expected output to contain workspace name 'MM-1', got %q", output)
 	}
 	if !strings.Contains(output, "Path:") {
 		t.Errorf("expected output to contain 'Path:' label, got %q", output)
@@ -174,9 +173,6 @@ func TestListCmd(t *testing.T) {
 	}
 	if !strings.Contains(output, "Branch:") {
 		t.Errorf("expected output to contain 'Branch:' label, got %q", output)
-	}
-	if !strings.Contains(output, "MM-1-branch") {
-		t.Errorf("expected output to contain branch name, got %q", output)
 	}
 }
 
@@ -202,8 +198,8 @@ func TestListCmd_Empty(t *testing.T) {
 
 func TestCleanupCmd(t *testing.T) {
 	app, _, _, wsMgr := newTestApp()
-	wsMgr.workspaces["MM-500"] = &workspace.Workspace{
-		ID:   "MM-500",
+	wsMgr.workspaces["MM-500"] = &co.Workspace{
+		Name: "MM-500",
 		Path: "/tmp/ws/MM-500",
 	}
 
@@ -346,11 +342,10 @@ func TestServeCmd_Registered(t *testing.T) {
 
 func TestStatusCmd_ExistingWorkspace(t *testing.T) {
 	app, _, _, wsMgr := newTestApp()
-	wsMgr.workspaces["MM-100"] = &workspace.Workspace{
-		ID:         "MM-100",
-		Path:       "/tmp/ws/MM-100",
-		BranchName: "MM-100-fix",
-		Metadata: workspace.Metadata{
+	wsMgr.workspaces["MM-100"] = &co.Workspace{
+		Name: "MM-100",
+		Path: "/tmp/ws/MM-100",
+		Metadata: map[string]string{
 			"session_id": "sess-1",
 			"pr_urls":    "https://github.com/org/repo/pull/42",
 		},
@@ -395,15 +390,15 @@ func TestStatusCmd_NoArgs(t *testing.T) {
 
 func TestDiffCmd_ExistingWorkspace(t *testing.T) {
 	app, _, _, wsMgr := newTestApp()
-	wsMgr.workspaces["MM-100"] = &workspace.Workspace{
-		ID:   "MM-100",
+	wsMgr.workspaces["MM-100"] = &co.Workspace{
+		Name: "MM-100",
 		Path: "/tmp/ws/MM-100",
 	}
 
 	cmd := newRootCmd(app)
 	cmd.SetArgs([]string{"diff", "MM-100"})
 
-	// May error because /tmp/ws/MM-100 is not a real git repo — that's OK
+	// May error because /tmp/ws/MM-100 is not a real git repo -- that's OK
 	_ = cmd.Execute()
 }
 
@@ -437,10 +432,10 @@ func TestDiffCmd_NoArgs(t *testing.T) {
 func TestReviewCmd_ExistingSession(t *testing.T) {
 	wsDir := t.TempDir()
 	app, _, runner, wsMgr := newTestApp()
-	wsMgr.workspaces["MM-100"] = &workspace.Workspace{
-		ID:       "MM-100",
+	wsMgr.workspaces["MM-100"] = &co.Workspace{
+		Name:     "MM-100",
 		Path:     wsDir,
-		Metadata: workspace.Metadata{"session_id": "sess-review"},
+		Metadata: map[string]string{"session_id": "sess-review"},
 	}
 
 	cmd := newRootCmd(app)
@@ -462,10 +457,10 @@ func TestReviewCmd_ExistingSession(t *testing.T) {
 func TestReviewCmd_NoSession(t *testing.T) {
 	wsDir := t.TempDir()
 	app, _, runner, wsMgr := newTestApp()
-	wsMgr.workspaces["MM-100"] = &workspace.Workspace{
-		ID:       "MM-100",
+	wsMgr.workspaces["MM-100"] = &co.Workspace{
+		Name:     "MM-100",
 		Path:     wsDir,
-		Metadata: workspace.Metadata{},
+		Metadata: map[string]string{},
 	}
 
 	cmd := newRootCmd(app)
@@ -506,10 +501,10 @@ func TestRetryCmd(t *testing.T) {
 		ID:      "MM-100",
 		Summary: "Retry test",
 	}
-	wsMgr.workspaces["MM-100"] = &workspace.Workspace{
-		ID:       "MM-100",
+	wsMgr.workspaces["MM-100"] = &co.Workspace{
+		Name:     "MM-100",
 		Path:     "/tmp/ws/MM-100",
-		Metadata: workspace.Metadata{},
+		Metadata: map[string]string{},
 	}
 
 	cmd := newRootCmd(app)
@@ -520,7 +515,7 @@ func TestRetryCmd(t *testing.T) {
 		t.Fatalf("Execute failed: %v", err)
 	}
 
-	// Should call Run (not Continue) — fresh session
+	// Should call Run (not Continue) -- fresh session
 	if len(runner.runCalls) != 1 {
 		t.Fatalf("expected 1 run call, got %d", len(runner.runCalls))
 	}
@@ -552,10 +547,10 @@ func TestRetryCmd_SavesSessionID(t *testing.T) {
 		Output:    "Retried",
 		SessionID: "sess-retry-new",
 	}
-	wsMgr.workspaces["MM-200"] = &workspace.Workspace{
-		ID:       "MM-200",
+	wsMgr.workspaces["MM-200"] = &co.Workspace{
+		Name:     "MM-200",
 		Path:     "/tmp/ws/MM-200",
-		Metadata: workspace.Metadata{},
+		Metadata: map[string]string{},
 	}
 
 	cmd := newRootCmd(app)

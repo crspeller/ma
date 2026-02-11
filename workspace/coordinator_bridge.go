@@ -8,23 +8,23 @@ import (
 	"github.com/christopher/co/coordinator"
 )
 
+var _ Manager = (*CoordinatorManager)(nil)
+
 // CoordinatorManager implements Manager by delegating to coordinator.Coordinator.
 type CoordinatorManager struct {
-	coord    *coordinator.Coordinator
-	proj     *co.Project
-	metadata map[string]Metadata
+	coord *coordinator.Coordinator
+	proj  *co.Project
 }
 
-// NewCoordinatorManager creates a Manager backed by a coordinator and project.
-func NewCoordinatorManager(coord *coordinator.Coordinator, proj *co.Project) Manager {
+// New creates a Manager backed by a coordinator and project.
+func New(coord *coordinator.Coordinator, proj *co.Project) Manager {
 	return &CoordinatorManager{
-		coord:    coord,
-		proj:     proj,
-		metadata: make(map[string]Metadata),
+		coord: coord,
+		proj:  proj,
 	}
 }
 
-func (m *CoordinatorManager) Create(ctx context.Context, opts CreateOptions) (*Workspace, error) {
+func (m *CoordinatorManager) Create(ctx context.Context, opts CreateOptions) (*co.Workspace, error) {
 	if opts.ProjectID != "" && opts.ProjectID != m.proj.Name {
 		return nil, fmt.Errorf("project %q does not match manager's project %q", opts.ProjectID, m.proj.Name)
 	}
@@ -34,73 +34,39 @@ func (m *CoordinatorManager) Create(ctx context.Context, opts CreateOptions) (*W
 		return nil, fmt.Errorf("create workspace: %w", err)
 	}
 
-	ws := &Workspace{
-		ID:         opts.ID,
-		Path:       result.Workspace.Path,
-		BranchName: extractBranchName(result.Workspace),
-		Metadata:   opts.Metadata,
-	}
-
+	ws := result.Workspace
 	if opts.Metadata != nil {
-		md := make(Metadata)
+		ws.Metadata = make(map[string]string)
 		for k, v := range opts.Metadata {
-			md[k] = v
+			ws.Metadata[k] = v
 		}
-		m.metadata[opts.ID] = md
+		// Persist metadata
+		m.coord.Store.SaveProject(m.proj)
 	}
 
 	return ws, nil
 }
 
-func (m *CoordinatorManager) Get(id string) (*Workspace, error) {
-	coWs, err := m.coord.GetWorkspace(m.proj, id)
+func (m *CoordinatorManager) Get(id string) (*co.Workspace, error) {
+	ws, err := m.coord.GetWorkspace(m.proj, id)
 	if err != nil {
 		return nil, err
 	}
-
-	ws := &Workspace{
-		ID:         coWs.Name,
-		Path:       coWs.Path,
-		BranchName: extractBranchName(coWs),
-	}
-
-	if md, ok := m.metadata[id]; ok {
-		ws.Metadata = make(Metadata)
-		for k, v := range md {
-			ws.Metadata[k] = v
-		}
-	}
-
 	return ws, nil
 }
 
-func (m *CoordinatorManager) List() ([]*Workspace, error) {
+func (m *CoordinatorManager) List() ([]*co.Workspace, error) {
 	coWorkspaces := m.coord.ListWorkspaces(m.proj)
-	result := make([]*Workspace, 0, len(coWorkspaces))
-	for _, coWs := range coWorkspaces {
-		ws := &Workspace{
-			ID:         coWs.Name,
-			Path:       coWs.Path,
-			BranchName: extractBranchName(&coWs),
-		}
-		if md, ok := m.metadata[coWs.Name]; ok {
-			ws.Metadata = make(Metadata)
-			for k, v := range md {
-				ws.Metadata[k] = v
-			}
-		}
-		result = append(result, ws)
+	result := make([]*co.Workspace, 0, len(coWorkspaces))
+	for i := range coWorkspaces {
+		result = append(result, &coWorkspaces[i])
 	}
 	return result, nil
 }
 
-func (m *CoordinatorManager) Cleanup(id string) error {
-	_, err := m.coord.DeleteWorkspace(context.Background(), m.proj, id, true)
-	if err != nil {
-		return err
-	}
-	delete(m.metadata, id)
-	return nil
+func (m *CoordinatorManager) Cleanup(ctx context.Context, id string) error {
+	_, err := m.coord.DeleteWorkspace(ctx, m.proj, id, true)
+	return err
 }
 
 func (m *CoordinatorManager) Sync(ctx context.Context) error {
@@ -111,24 +77,21 @@ func (m *CoordinatorManager) Sync(ctx context.Context) error {
 }
 
 func (m *CoordinatorManager) UpdateMetadata(id string, metadata Metadata) error {
-	_, err := m.coord.GetWorkspace(m.proj, id)
+	ws, err := m.coord.GetWorkspace(m.proj, id)
 	if err != nil {
 		return err
 	}
-
-	existing, ok := m.metadata[id]
-	if !ok {
-		existing = make(Metadata)
-		m.metadata[id] = existing
+	if ws.Metadata == nil {
+		ws.Metadata = make(map[string]string)
 	}
 	for k, v := range metadata {
-		existing[k] = v
+		ws.Metadata[k] = v
 	}
-	return nil
+	return m.coord.Store.SaveProject(m.proj)
 }
 
-// extractBranchName returns the branch name from the first RepoState that has one.
-func extractBranchName(ws *co.Workspace) string {
+// ExtractBranchName returns the branch name from the first RepoState that has one.
+func ExtractBranchName(ws *co.Workspace) string {
 	for _, state := range ws.RepoStates {
 		if state.BranchName != "" {
 			return state.BranchName

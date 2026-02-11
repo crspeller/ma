@@ -8,6 +8,7 @@ import (
 
 	"github.com/christopher/co/config"
 	"github.com/christopher/co/coordinator"
+	"github.com/christopher/co/exitcode"
 	"github.com/christopher/co/internal/git"
 	"github.com/christopher/co/internal/storage"
 	"github.com/christopher/co/ticket"
@@ -17,7 +18,7 @@ import (
 
 func main() {
 	if err := run(); err != nil {
-		code := exitCodeFor(err)
+		code := exitcode.CodeFor(err)
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(code)
 	}
@@ -26,7 +27,7 @@ func main() {
 func run() error {
 	cfg, err := config.Load()
 	if err != nil {
-		return wrapExit(ExitConfigError, fmt.Errorf("load config: %w", err))
+		return exitcode.Wrap(exitcode.ConfigError, fmt.Errorf("load config: %w", err))
 	}
 
 	// Init logger: JSON mode when --headless or config requests it
@@ -66,7 +67,7 @@ func resolveWorkspace(ctx context.Context, app *App, projectFlag string, ticketI
 	if err != nil {
 		return nil
 	}
-	opener := coordinator.NewGitOpenerAdapter(git.NewGoGitOpener())
+	opener := git.NewGoGitOpener()
 	coord := coordinator.New(store, opener)
 	app.Coord = coord
 
@@ -74,7 +75,7 @@ func resolveWorkspace(ctx context.Context, app *App, projectFlag string, ticketI
 	if projectFlag != "" {
 		proj, err := coord.Store.LoadProject(projectFlag)
 		if err == nil {
-			app.Workspace = workspace.NewCoordinatorManager(coord, proj)
+			app.Workspace = workspace.New(coord, proj)
 			app.ProjectName = proj.Name
 			app.ProjectRoot = proj.RootPath
 		}
@@ -86,7 +87,7 @@ func resolveWorkspace(ctx context.Context, app *App, projectFlag string, ticketI
 	if err == nil {
 		proj, err := coord.GetProject(ctx, cwd)
 		if err == nil {
-			app.Workspace = workspace.NewCoordinatorManager(coord, proj)
+			app.Workspace = workspace.New(coord, proj)
 			app.ProjectName = proj.Name
 			app.ProjectRoot = proj.RootPath
 			return nil
@@ -102,7 +103,7 @@ func resolveWorkspace(ctx context.Context, app *App, projectFlag string, ticketI
 		if projectName != "" {
 			proj, err := coord.Store.LoadProject(projectName)
 			if err == nil {
-				app.Workspace = workspace.NewCoordinatorManager(coord, proj)
+				app.Workspace = workspace.New(coord, proj)
 				app.ProjectName = proj.Name
 				app.ProjectRoot = proj.RootPath
 			}
@@ -151,7 +152,7 @@ func completeWorkspaceNames(app *App) func(*cobra.Command, []string, string) ([]
 		}
 		var names []string
 		for _, ws := range workspaces {
-			names = append(names, ws.ID)
+			names = append(names, ws.Name)
 		}
 		return names, cobra.ShellCompDirectiveNoFileComp
 	}
@@ -236,7 +237,7 @@ automatically.`,
 	}
 
 	// Persistent flags (available to all subcommands)
-	rootCmd.PersistentFlags().StringVar(&project, "project", "", "project name (default: auto-detect from current directory)")
+	rootCmd.PersistentFlags().StringVarP(&project, "project", "p", "", "project name (default: auto-detect from current directory)")
 	rootCmd.PersistentFlags().BoolVar(&app.Quiet, "quiet", false, "suppress progress output")
 
 	// Root-only flags
@@ -308,10 +309,10 @@ func runListWorkspaces(cmd *cobra.Command, app *App, outputFormat string) error 
 		g := projectGroup{Name: app.ProjectName}
 		for _, ws := range workspaces {
 			g.Entries = append(g.Entries, listEntry{
-				Name:    ws.ID,
+				Name:    ws.Name,
 				Project: app.ProjectName,
 				Path:    ws.Path,
-				Branch:  ws.BranchName,
+				Branch:  workspace.ExtractBranchName(ws),
 			})
 		}
 		groups = append(groups, g)
@@ -333,7 +334,7 @@ func runListWorkspaces(cmd *cobra.Command, app *App, outputFormat string) error 
 			}
 			return nil
 		}
-		opener := coordinator.NewGitOpenerAdapter(git.NewGoGitOpener())
+		opener := git.NewGoGitOpener()
 		coord := coordinator.New(store, opener)
 		for _, name := range names {
 			proj, err := store.LoadProject(name)
@@ -394,6 +395,7 @@ func runListWorkspaces(cmd *cobra.Command, app *App, outputFormat string) error 
 func newListCmd(app *App, outputFormat *string) *cobra.Command {
 	return &cobra.Command{
 		Use:           "list",
+		Aliases:       []string{"ls"},
 		Short:         "List workspaces",
 		Long:          "List all active workspaces managed by ma, showing workspace name, project, path, and branch.",
 		Example:       "  ma list",
@@ -407,8 +409,9 @@ func newListCmd(app *App, outputFormat *string) *cobra.Command {
 
 func newCleanupCmd(app *App) *cobra.Command {
 	return &cobra.Command{
-		Use:   "cleanup [workspace-id]",
-		Short: "Remove a workspace",
+		Use:     "cleanup [workspace-id]",
+		Aliases: []string{"rm", "delete"},
+		Short:   "Remove a workspace",
 		Long: `Remove a workspace and its associated worktrees. Runs any post-delete hooks configured for the project.
 
 Without arguments, infers the workspace from the current directory.`,
@@ -428,7 +431,7 @@ Without arguments, infers the workspace from the current directory.`,
 			if id == "" {
 				return fmt.Errorf("no workspace specified and not in a workspace directory")
 			}
-			return app.CleanupWorkspace(id)
+			return app.CleanupWorkspace(cmd.Context(), id)
 		},
 	}
 }
@@ -455,14 +458,14 @@ func newSyncCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			opener := coordinator.NewGitOpenerAdapter(git.NewGoGitOpener())
+			opener := git.NewGoGitOpener()
 			coord := coordinator.New(store, opener)
 			for _, name := range names {
 				proj, err := store.LoadProject(name)
 				if err != nil {
 					continue
 				}
-				mgr := workspace.NewCoordinatorManager(coord, proj)
+				mgr := workspace.New(coord, proj)
 				if err := mgr.Sync(cmd.Context()); err != nil {
 					return fmt.Errorf("sync project %s: %w", name, err)
 				}

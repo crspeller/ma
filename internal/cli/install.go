@@ -9,18 +9,18 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var installCmd = &cobra.Command{
-	Use:   "install",
-	Short: "Install shell integration",
-	Long: `Install shell integration for automatic directory changing.
+func newInstallCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "install",
+		Short: "Install shell integration",
+		Long: `Install shell integration for automatic directory changing.
 
 This sets up a shell wrapper function that intercepts co commands
 and automatically changes directory when needed.`,
-	RunE: runInstall,
-}
-
-func init() {
-	rootCmd.AddCommand(installCmd)
+		SilenceUsage:  true,
+		SilenceErrors: true,
+		RunE:          runInstall,
+	}
 }
 
 func detectShell() string {
@@ -69,6 +69,7 @@ func appendToRCIfNeeded(rcPath, sourceLine string) error {
 }
 
 func runInstall(cmd *cobra.Command, args []string) error {
+	w := cmd.OutOrStdout()
 	shell := detectShell()
 
 	binaryPath, err := os.Executable()
@@ -112,7 +113,7 @@ func runInstall(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("write init file: %w", err)
 	}
 
-	fmt.Printf("Wrote shell integration to %s\n", initFilePath)
+	fmt.Fprintf(w, "Wrote shell integration to %s\n", initFilePath)
 
 	// For bash/zsh, add source line to rc file
 	if shell != "fish" {
@@ -121,11 +122,11 @@ func runInstall(cmd *cobra.Command, args []string) error {
 		if err := appendToRCIfNeeded(rcPath, sourceLine); err != nil {
 			return fmt.Errorf("update rc file: %w", err)
 		}
-		fmt.Printf("Added source line to %s\n", rcPath)
+		fmt.Fprintf(w, "Added source line to %s\n", rcPath)
 	}
 
-	fmt.Printf("\nShell integration installed for %s.\n", shell)
-	fmt.Println("Restart your shell or run: source", initFilePath)
+	fmt.Fprintf(w, "\nShell integration installed for %s.\n", shell)
+	fmt.Fprintln(w, "Restart your shell or run: source", initFilePath)
 
 	return nil
 }

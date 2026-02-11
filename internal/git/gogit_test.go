@@ -276,7 +276,7 @@ func TestGoGitRepository_BranchOperations(t *testing.T) {
 
 	t.Run("CreateAndDeleteBranch", func(t *testing.T) {
 		// Create branch
-		err := repo.CreateBranch(ctx, "feature-test", CreateBranchOptions{})
+		err := repo.CreateBranch(ctx, "feature-test", "", false)
 		if err != nil {
 			t.Fatalf("create branch: %v", err)
 		}
@@ -417,7 +417,7 @@ func TestGoGitRepository_CreateBranch_WithForce(t *testing.T) {
 	}
 
 	// Create a branch at current HEAD
-	err = repo.CreateBranch(ctx, "feature", CreateBranchOptions{})
+	err = repo.CreateBranch(ctx, "feature", "", false)
 	if err != nil {
 		t.Fatalf("create branch: %v", err)
 	}
@@ -430,7 +430,7 @@ func TestGoGitRepository_CreateBranch_WithForce(t *testing.T) {
 	runGitCmd(t, repoPath, "commit", "-m", "second commit")
 
 	// Force-update the branch to new HEAD
-	err = repo.CreateBranch(ctx, "feature", CreateBranchOptions{Force: true})
+	err = repo.CreateBranch(ctx, "feature", "", true)
 	if err != nil {
 		t.Fatalf("force create branch: %v", err)
 	}
@@ -454,7 +454,7 @@ func TestGoGitRepository_CreateBranch_WithBaseBranch(t *testing.T) {
 	}
 
 	// Create base-branch at current HEAD
-	err = repo.CreateBranch(ctx, "base-branch", CreateBranchOptions{})
+	err = repo.CreateBranch(ctx, "base-branch", "", false)
 	if err != nil {
 		t.Fatalf("create base-branch: %v", err)
 	}
@@ -467,7 +467,7 @@ func TestGoGitRepository_CreateBranch_WithBaseBranch(t *testing.T) {
 	runGitCmd(t, repoPath, "commit", "-m", "second commit")
 
 	// Create derived branch from base-branch (not HEAD)
-	err = repo.CreateBranch(ctx, "derived", CreateBranchOptions{BaseBranch: "base-branch"})
+	err = repo.CreateBranch(ctx, "derived", "base-branch", false)
 	if err != nil {
 		t.Fatalf("create derived branch: %v", err)
 	}

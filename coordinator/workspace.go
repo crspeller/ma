@@ -10,6 +10,7 @@ import (
 	"time"
 
 	co "github.com/christopher/co"
+	"github.com/christopher/co/internal/git"
 )
 
 // HookResult contains the result of running a post-create hook.
@@ -161,7 +162,7 @@ func (c *Coordinator) CreateWorkspace(ctx context.Context, proj *co.Project, nam
 			}
 		}
 
-		err = repoObj.CreateWorktree(ctx, worktreePath, branchName, WorktreeOptions{
+		err = repoObj.CreateWorktree(ctx, worktreePath, branchName, git.WorktreeOptions{
 			CreateBranch: createBranch,
 			BaseBranch:   wtBaseBranch,
 		})

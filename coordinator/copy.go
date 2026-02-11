@@ -2,6 +2,7 @@ package coordinator
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -17,17 +18,12 @@ type CopyResult struct {
 	Errors  map[string]error // repo name -> error
 }
 
-// ErrNoCopyPath indicates no copy_path is configured for the project.
-var ErrNoCopyPath = fmt.Errorf("no copy_path configured")
+// ErrNoCopyPath indicates no copy_path/copy_paths is configured for the project.
+var ErrNoCopyPath = errors.New("no copy_path/copy_paths configured")
 
-// effectiveCopyPaths returns the merged list of copy paths from CopyPath and CopyPaths.
+// effectiveCopyPaths returns the project's configured copy paths.
 func effectiveCopyPaths(proj *co.Project) []string {
-	var paths []string
-	if proj.CopyPath != "" {
-		paths = append(paths, proj.CopyPath)
-	}
-	paths = append(paths, proj.CopyPaths...)
-	return paths
+	return proj.CopyPaths
 }
 
 // HasCopyPaths reports whether the project has any copy paths configured.

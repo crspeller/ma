@@ -33,7 +33,7 @@ func TestStore(t *testing.T) {
 					DefaultBranch: "master",
 				},
 			},
-			CopyPath: "shared/config.yaml",
+			CopyPaths: []string{"shared/config.yaml"},
 		}
 
 		err := store.SaveProject(proj)
@@ -55,8 +55,8 @@ func TestStore(t *testing.T) {
 		if loaded.RootPath != proj.RootPath {
 			t.Errorf("root_path: expected %s, got %s", proj.RootPath, loaded.RootPath)
 		}
-		if loaded.CopyPath != proj.CopyPath {
-			t.Errorf("copy_path: expected %s, got %s", proj.CopyPath, loaded.CopyPath)
+		if len(loaded.CopyPaths) != len(proj.CopyPaths) {
+			t.Errorf("copy_paths: expected %v, got %v", proj.CopyPaths, loaded.CopyPaths)
 		}
 		if len(loaded.Repositories) != 2 {
 			t.Errorf("repositories: expected 2, got %d", len(loaded.Repositories))

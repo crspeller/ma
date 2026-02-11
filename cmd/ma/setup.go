@@ -35,8 +35,8 @@ func ticketPrefix(ticketID string) string {
 }
 
 // resolveRootPath determines the root directory for a project template.
-// Priority: ProjectRoots map > MattermostRoot (backward compat for "mattermost") > ~/dp.RootDir.
-func resolveRootPath(cfg *config.Config, dp *config.DefaultProject) (string, error) {
+// Priority: ProjectRoots map > MattermostRoot (backward compat for "mattermost") > ~/dp.DefaultDir.
+func resolveRootPath(cfg *config.Config, dp *config.ProjectTemplate) (string, error) {
 	if root, ok := cfg.ProjectRoots[dp.Name]; ok && root != "" {
 		return root, nil
 	}
@@ -47,7 +47,7 @@ func resolveRootPath(cfg *config.Config, dp *config.DefaultProject) (string, err
 	if err != nil {
 		return "", fmt.Errorf("resolve home directory: %w", err)
 	}
-	return filepath.Join(home, dp.RootDir), nil
+	return filepath.Join(home, dp.DefaultDir), nil
 }
 
 // ensureDefaultProject checks if the ticket matches a project template (custom or built-in)

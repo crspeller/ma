@@ -10,6 +10,7 @@ type Workspace struct {
 	Path            string               `yaml:"path"`             // ~/.co/workspaces/proj/workspace/
 	RepoStates      map[string]RepoState `yaml:"repo_states"`
 	CreatedAt       time.Time            `yaml:"created_at"`
+	Metadata        map[string]string    `yaml:"metadata,omitempty"`
 }
 
 // RepoState tracks worktree state for a single repo in a workspace

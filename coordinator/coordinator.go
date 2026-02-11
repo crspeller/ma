@@ -7,35 +7,8 @@ import (
 	"io"
 
 	co "github.com/christopher/co"
+	"github.com/christopher/co/internal/git"
 )
-
-// WorktreeOptions for creating worktrees
-type WorktreeOptions struct {
-	CreateBranch bool   // Create the branch if it doesn't exist
-	BaseBranch   string // Branch to base new branch on (if CreateBranch is true)
-}
-
-// GitRepository represents operations on a single git repository.
-// This interface is owned by the coordinator package (consumer-owned interface pattern).
-type GitRepository interface {
-	CreateWorktree(ctx context.Context, path, branch string, opts WorktreeOptions) error
-	RemoveWorktree(ctx context.Context, path string, force bool) error
-	CreateBranch(ctx context.Context, name string, baseBranch string, force bool) error
-	DeleteBranch(ctx context.Context, name string, force bool) error
-	BranchExists(ctx context.Context, name string) (bool, error)
-	RemoteBranchExists(ctx context.Context, name string) (bool, error)
-	Fetch(ctx context.Context) error
-	DefaultBranch(ctx context.Context) (string, error)
-	Head(ctx context.Context) (string, error)
-	IsDirty(ctx context.Context) (bool, error)
-	Path() string
-}
-
-// GitOpener opens and discovers git repositories.
-type GitOpener interface {
-	Open(ctx context.Context, path string) (GitRepository, error)
-	Discover(ctx context.Context, rootPath string) ([]string, error)
-}
 
 // Store handles project persistence.
 type Store interface {
@@ -53,11 +26,11 @@ type Store interface {
 // Coordinator is the main entry point for library operations.
 type Coordinator struct {
 	Store  Store
-	Opener GitOpener
+	Opener git.Opener
 }
 
 // New creates a new Coordinator with the given dependencies.
-func New(store Store, opener GitOpener) *Coordinator {
+func New(store Store, opener git.Opener) *Coordinator {
 	return &Coordinator{
 		Store:  store,
 		Opener: opener,

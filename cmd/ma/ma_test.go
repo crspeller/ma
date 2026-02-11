@@ -9,6 +9,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/christopher/co"
 	"github.com/christopher/co/agent"
 	"github.com/christopher/co/config"
 	"github.com/christopher/co/ticket"
@@ -139,7 +140,7 @@ func (m *mockRunner) Interactive(ctx context.Context, workDir string, sessionID 
 // Thread-safe for concurrent batch tests.
 type mockWorkspaceManager struct {
 	mu          sync.Mutex
-	workspaces  map[string]*workspace.Workspace
+	workspaces  map[string]*co.Workspace
 	createErr   error
 	cleanupErr  error
 	syncErr     error
@@ -149,28 +150,31 @@ type mockWorkspaceManager struct {
 
 func newMockWorkspaceManager() *mockWorkspaceManager {
 	return &mockWorkspaceManager{
-		workspaces: make(map[string]*workspace.Workspace),
+		workspaces: make(map[string]*co.Workspace),
 	}
 }
 
-func (m *mockWorkspaceManager) Create(ctx context.Context, opts workspace.CreateOptions) (*workspace.Workspace, error) {
+func (m *mockWorkspaceManager) Create(ctx context.Context, opts workspace.CreateOptions) (*co.Workspace, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.createCalls = append(m.createCalls, opts)
 	if m.createErr != nil {
 		return nil, m.createErr
 	}
-	ws := &workspace.Workspace{
-		ID:         opts.ID,
-		Path:       "/tmp/workspaces/" + opts.ID,
-		BranchName: opts.BranchName,
-		Metadata:   opts.Metadata,
+	md := make(map[string]string)
+	for k, v := range opts.Metadata {
+		md[k] = v
+	}
+	ws := &co.Workspace{
+		Name:     opts.ID,
+		Path:     "/tmp/workspaces/" + opts.ID,
+		Metadata: md,
 	}
 	m.workspaces[opts.ID] = ws
 	return ws, nil
 }
 
-func (m *mockWorkspaceManager) Get(id string) (*workspace.Workspace, error) {
+func (m *mockWorkspaceManager) Get(id string) (*co.Workspace, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	ws, ok := m.workspaces[id]
@@ -180,17 +184,17 @@ func (m *mockWorkspaceManager) Get(id string) (*workspace.Workspace, error) {
 	return ws, nil
 }
 
-func (m *mockWorkspaceManager) List() ([]*workspace.Workspace, error) {
+func (m *mockWorkspaceManager) List() ([]*co.Workspace, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	result := make([]*workspace.Workspace, 0, len(m.workspaces))
+	result := make([]*co.Workspace, 0, len(m.workspaces))
 	for _, ws := range m.workspaces {
 		result = append(result, ws)
 	}
 	return result, nil
 }
 
-func (m *mockWorkspaceManager) Cleanup(id string) error {
+func (m *mockWorkspaceManager) Cleanup(ctx context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.cleanupErr != nil {
@@ -211,7 +215,7 @@ func (m *mockWorkspaceManager) UpdateMetadata(id string, metadata workspace.Meta
 		return errors.New("workspace not found")
 	}
 	if ws.Metadata == nil {
-		ws.Metadata = make(workspace.Metadata)
+		ws.Metadata = make(map[string]string)
 	}
 	for k, v := range metadata {
 		ws.Metadata[k] = v
@@ -471,11 +475,10 @@ func TestRunTicket_Continue(t *testing.T) {
 	wsMgr := newMockWorkspaceManager()
 
 	// Pre-create workspace to simulate existing session
-	wsMgr.workspaces["MM-500"] = &workspace.Workspace{
-		ID:         "MM-500",
-		Path:       "/tmp/workspaces/MM-500",
-		BranchName: "MM-500-branch",
-		Metadata:   workspace.Metadata{"session_id": "sess-original"},
+	wsMgr.workspaces["MM-500"] = &co.Workspace{
+		Name:     "MM-500",
+		Path:     "/tmp/workspaces/MM-500",
+		Metadata: map[string]string{"session_id": "sess-original"},
 	}
 
 	app := &App{
@@ -704,11 +707,10 @@ func TestRunTicket_Interactive(t *testing.T) {
 	wsMgr := newMockWorkspaceManager()
 
 	// Pre-create workspace to simulate existing session
-	wsMgr.workspaces["MM-1200"] = &workspace.Workspace{
-		ID:         "MM-1200",
-		Path:       wsDir,
-		BranchName: "MM-1200-branch",
-		Metadata:   workspace.Metadata{"session_id": "sess-interactive"},
+	wsMgr.workspaces["MM-1200"] = &co.Workspace{
+		Name:     "MM-1200",
+		Path:     wsDir,
+		Metadata: map[string]string{"session_id": "sess-interactive"},
 	}
 
 	app := &App{
@@ -1022,11 +1024,10 @@ func TestShowStatus_ExistingWorkspace(t *testing.T) {
 	fetcher := newMockFetcher()
 	runner := newMockRunner()
 	wsMgr := newMockWorkspaceManager()
-	wsMgr.workspaces["MM-100"] = &workspace.Workspace{
-		ID:         "MM-100",
-		Path:       "/tmp/ws/MM-100",
-		BranchName: "MM-100-fix",
-		Metadata: workspace.Metadata{
+	wsMgr.workspaces["MM-100"] = &co.Workspace{
+		Name: "MM-100",
+		Path: "/tmp/ws/MM-100",
+		Metadata: map[string]string{
 			"session_id": "sess-1",
 			"pr_urls":    "https://github.com/org/repo/pull/42",
 		},
@@ -1094,10 +1095,10 @@ func TestReviewTicket_ExistingSession(t *testing.T) {
 	wsDir := t.TempDir()
 	runner := newMockRunner()
 	wsMgr := newMockWorkspaceManager()
-	wsMgr.workspaces["MM-100"] = &workspace.Workspace{
-		ID:       "MM-100",
+	wsMgr.workspaces["MM-100"] = &co.Workspace{
+		Name:     "MM-100",
 		Path:     wsDir,
-		Metadata: workspace.Metadata{"session_id": "sess-review"},
+		Metadata: map[string]string{"session_id": "sess-review"},
 	}
 
 	app := &App{
@@ -1127,10 +1128,10 @@ func TestReviewTicket_NoSession(t *testing.T) {
 	wsDir := t.TempDir()
 	runner := newMockRunner()
 	wsMgr := newMockWorkspaceManager()
-	wsMgr.workspaces["MM-100"] = &workspace.Workspace{
-		ID:       "MM-100",
+	wsMgr.workspaces["MM-100"] = &co.Workspace{
+		Name:     "MM-100",
 		Path:     wsDir,
-		Metadata: workspace.Metadata{},
+		Metadata: map[string]string{},
 	}
 
 	app := &App{
@@ -1179,10 +1180,10 @@ func TestRetryTicket_FullFlow(t *testing.T) {
 		SessionID: "sess-retry",
 	}
 	wsMgr := newMockWorkspaceManager()
-	wsMgr.workspaces["MM-100"] = &workspace.Workspace{
-		ID:       "MM-100",
+	wsMgr.workspaces["MM-100"] = &co.Workspace{
+		Name:     "MM-100",
 		Path:     "/tmp/ws/MM-100",
-		Metadata: workspace.Metadata{},
+		Metadata: map[string]string{},
 	}
 
 	app := &App{
@@ -1231,10 +1232,10 @@ func TestRetryTicket_TicketFetchError(t *testing.T) {
 	fetcher.fetchErr = errors.New("JIRA down")
 
 	wsMgr := newMockWorkspaceManager()
-	wsMgr.workspaces["MM-100"] = &workspace.Workspace{
-		ID:       "MM-100",
+	wsMgr.workspaces["MM-100"] = &co.Workspace{
+		Name:     "MM-100",
 		Path:     "/tmp/ws/MM-100",
-		Metadata: workspace.Metadata{},
+		Metadata: map[string]string{},
 	}
 
 	app := &App{

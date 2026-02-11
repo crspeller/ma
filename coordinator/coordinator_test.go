@@ -12,9 +12,10 @@ import (
 	"time"
 
 	co "github.com/christopher/co"
+	"github.com/christopher/co/internal/git"
 )
 
-// mockRepository implements GitRepository for testing.
+// mockRepository implements git.Repository for testing.
 type mockRepository struct {
 	mu sync.Mutex
 
@@ -28,7 +29,7 @@ type mockRepository struct {
 	branches       map[string]struct{}
 	remoteBranches map[string]struct{}
 
-	createWorktreeOpts map[string]WorktreeOptions
+	createWorktreeOpts map[string]git.WorktreeOptions
 
 	createWorktreeErr error
 	removeWorktreeErr error
@@ -44,11 +45,11 @@ func newMockRepository(path, defaultBranch, head string) *mockRepository {
 		worktrees:          make(map[string]struct{}),
 		branches:           map[string]struct{}{defaultBranch: {}},
 		remoteBranches:     make(map[string]struct{}),
-		createWorktreeOpts: make(map[string]WorktreeOptions),
+		createWorktreeOpts: make(map[string]git.WorktreeOptions),
 	}
 }
 
-func (m *mockRepository) CreateWorktree(ctx context.Context, path, branch string, opts WorktreeOptions) error {
+func (m *mockRepository) CreateWorktree(ctx context.Context, path, branch string, opts git.WorktreeOptions) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.createWorktreeErr != nil {
@@ -60,6 +61,10 @@ func (m *mockRepository) CreateWorktree(ctx context.Context, path, branch string
 		m.branches[branch] = struct{}{}
 	}
 	return nil
+}
+
+func (m *mockRepository) ListWorktrees(ctx context.Context) ([]git.Worktree, error) {
+	return nil, nil
 }
 
 func (m *mockRepository) RemoveWorktree(ctx context.Context, path string, force bool) error {
@@ -129,7 +134,7 @@ func (m *mockRepository) Path() string {
 	return m.path
 }
 
-// mockOpener implements GitOpener for testing.
+// mockOpener implements git.Opener for testing.
 type mockOpener struct {
 	repos        map[string]*mockRepository
 	discoverErr  error
@@ -148,7 +153,7 @@ func (m *mockOpener) addRepo(repo *mockRepository) {
 	m.discoverResp = append(m.discoverResp, repo.path)
 }
 
-func (m *mockOpener) Open(ctx context.Context, path string) (GitRepository, error) {
+func (m *mockOpener) Open(ctx context.Context, path string) (git.Repository, error) {
 	if m.openErr != nil {
 		return nil, m.openErr
 	}
@@ -308,7 +313,7 @@ func TestInitProject_Update(t *testing.T) {
 		Name:        "test-proj",
 		RootPath:    "/root",
 		Description: "existing description",
-		CopyPath:    "shared/config",
+		CopyPaths:   []string{"shared/config"},
 		Workspaces: []co.Workspace{
 			{Name: "existing-workspace"},
 		},
@@ -330,8 +335,8 @@ func TestInitProject_Update(t *testing.T) {
 	if proj.Description != "existing description" {
 		t.Errorf("expected description preserved, got %q", proj.Description)
 	}
-	if proj.CopyPath != "shared/config" {
-		t.Errorf("expected copy_path preserved, got %q", proj.CopyPath)
+	if len(proj.CopyPaths) != 1 || proj.CopyPaths[0] != "shared/config" {
+		t.Errorf("expected copy_paths preserved, got %v", proj.CopyPaths)
 	}
 	if len(proj.Workspaces) != 1 {
 		t.Errorf("expected 1 workspace preserved, got %d", len(proj.Workspaces))

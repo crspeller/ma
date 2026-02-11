@@ -9,17 +9,17 @@ import (
 )
 
 type Config struct {
-	JIRAEmail      string                    `yaml:"jira_email"`
-	JIRAAPIToken   string                    `yaml:"jira_api_token"`
-	JIRABaseURL    string                    `yaml:"jira_base_url"`
-	Agent          string                    `yaml:"agent"`
-	MattermostRoot string                    `yaml:"mattermost_root,omitempty"` // backward compat; use project_roots instead
-	Sandbox        SandboxConfig             `yaml:"sandbox,omitempty"`
-	ProjectRoots   map[string]string         `yaml:"project_roots,omitempty"`  // project name → root dir override
-	Projects       map[string]*CustomProject `yaml:"projects,omitempty"`       // ticket prefix → custom project template
-	LogJSON        bool                      `yaml:"log_json,omitempty"`       // force JSON log output
-	NotifyWebhook  string                    `yaml:"notify_webhook,omitempty"` // URL for completion notifications
-	Webhook        WebhookConfig             `yaml:"webhook,omitempty"`
+	JIRAEmail      string                      `yaml:"jira_email"`
+	JIRAAPIToken   string                      `yaml:"jira_api_token"`
+	JIRABaseURL    string                      `yaml:"jira_base_url"`
+	Agent          string                      `yaml:"agent"`
+	MattermostRoot string                      `yaml:"mattermost_root,omitempty"` // backward compat; use project_roots instead
+	Sandbox        SandboxConfig               `yaml:"sandbox,omitempty"`
+	ProjectRoots   map[string]string           `yaml:"project_roots,omitempty"`  // project name → root dir override
+	Projects       map[string]*ProjectTemplate `yaml:"projects,omitempty"`       // ticket prefix → custom project template
+	LogJSON        bool                        `yaml:"log_json,omitempty"`       // force JSON log output
+	NotifyWebhook  string                      `yaml:"notify_webhook,omitempty"` // URL for completion notifications
+	Webhook        WebhookConfig               `yaml:"webhook,omitempty"`
 }
 
 // WebhookConfig holds settings for the JIRA webhook receiver (ma serve).
@@ -28,31 +28,6 @@ type WebhookConfig struct {
 	TriggerStatus   string   `yaml:"trigger_status,omitempty"`   // JIRA status name
 	AllowedPrefixes []string `yaml:"allowed_prefixes,omitempty"` // e.g. ["MM", "PLG"]
 	Secret          string   `yaml:"secret,omitempty"`           // webhook secret for HMAC validation
-}
-
-// CustomProject defines a user-configured project template in config.yaml.
-type CustomProject struct {
-	Name              string            `yaml:"name"`
-	Description       string            `yaml:"description,omitempty"`
-	RootDir           string            `yaml:"root_dir"`
-	Repos             []CustomRepo      `yaml:"repos"`
-	CopyPaths         []string          `yaml:"copy_paths,omitempty"`
-	InjectFiles       map[string]string `yaml:"inject_files,omitempty"`
-	PostCreateHooks   []string          `yaml:"post_create_hooks,omitempty"`
-	PostDeleteHooks   []string          `yaml:"post_delete_hooks,omitempty"`
-	ContainerImage    string            `yaml:"container_image,omitempty"`
-	ClaudeMD          string            `yaml:"claude_md,omitempty"` // shorthand for inject_files["CLAUDE.md"]
-	ContribGuidelines string            `yaml:"contrib_guidelines,omitempty"`
-	PreCommitChecks   []string          `yaml:"pre_commit_checks,omitempty"`
-	PRTemplatePath    string            `yaml:"pr_template_path,omitempty"`
-	DraftPR           bool              `yaml:"draft_pr,omitempty"`
-	PostRunTransition string            `yaml:"post_run_transition,omitempty"`
-}
-
-// CustomRepo defines a repository in a custom project template.
-type CustomRepo struct {
-	URL  string `yaml:"url"`
-	Name string `yaml:"name"`
 }
 
 // SandboxConfig holds Docker sandbox settings for containerized agent execution.

@@ -13,8 +13,8 @@ func TestDefaultProjectForPrefix_MM(t *testing.T) {
 	if dp.Name != "mattermost" {
 		t.Errorf("expected name 'mattermost', got %q", dp.Name)
 	}
-	if dp.RootDir != "ma-mattermost" {
-		t.Errorf("expected root dir 'ma-mattermost', got %q", dp.RootDir)
+	if dp.DefaultDir != "ma-mattermost" {
+		t.Errorf("expected default dir 'ma-mattermost', got %q", dp.DefaultDir)
 	}
 	if len(dp.Repos) != 3 {
 		t.Fatalf("expected 3 repos, got %d", len(dp.Repos))
@@ -65,8 +65,8 @@ func TestDefaultProjectForPrefix_PLG(t *testing.T) {
 	if dp.Name != "plugins" {
 		t.Errorf("expected name 'plugins', got %q", dp.Name)
 	}
-	if dp.RootDir != "ma-plugins" {
-		t.Errorf("expected root dir 'ma-plugins', got %q", dp.RootDir)
+	if dp.DefaultDir != "ma-plugins" {
+		t.Errorf("expected default dir 'ma-plugins', got %q", dp.DefaultDir)
 	}
 	if len(dp.Repos) != 1 {
 		t.Fatalf("expected 1 repo, got %d", len(dp.Repos))
@@ -95,8 +95,8 @@ func TestDefaultProjectForPrefix_MOB(t *testing.T) {
 	if dp.Name != "mobile" {
 		t.Errorf("expected name 'mobile', got %q", dp.Name)
 	}
-	if dp.RootDir != "ma-mobile" {
-		t.Errorf("expected root dir 'ma-mobile', got %q", dp.RootDir)
+	if dp.DefaultDir != "ma-mobile" {
+		t.Errorf("expected default dir 'ma-mobile', got %q", dp.DefaultDir)
 	}
 	if len(dp.Repos) != 1 {
 		t.Fatalf("expected 1 repo, got %d", len(dp.Repos))
@@ -125,8 +125,8 @@ func TestDefaultProjectForPrefix_WEB(t *testing.T) {
 	if dp.Name != "webapp" {
 		t.Errorf("expected name 'webapp', got %q", dp.Name)
 	}
-	if dp.RootDir != "ma-webapp" {
-		t.Errorf("expected root dir 'ma-webapp', got %q", dp.RootDir)
+	if dp.DefaultDir != "ma-webapp" {
+		t.Errorf("expected default dir 'ma-webapp', got %q", dp.DefaultDir)
 	}
 	if len(dp.Repos) != 1 {
 		t.Fatalf("expected 1 repo, got %d", len(dp.Repos))
@@ -155,8 +155,8 @@ func TestDefaultProjectForPrefix_DOC(t *testing.T) {
 	if dp.Name != "docs" {
 		t.Errorf("expected name 'docs', got %q", dp.Name)
 	}
-	if dp.RootDir != "ma-docs" {
-		t.Errorf("expected root dir 'ma-docs', got %q", dp.RootDir)
+	if dp.DefaultDir != "ma-docs" {
+		t.Errorf("expected default dir 'ma-docs', got %q", dp.DefaultDir)
 	}
 	if len(dp.Repos) != 1 {
 		t.Fatalf("expected 1 repo, got %d", len(dp.Repos))
@@ -203,11 +203,11 @@ func TestDefaultProjectForPrefix_Lowercase(t *testing.T) {
 
 func TestProjectForPrefix_CustomOverridesBuiltin(t *testing.T) {
 	cfg := &Config{
-		Projects: map[string]*CustomProject{
+		Projects: map[string]*ProjectTemplate{
 			"MM": {
-				Name:    "custom-mm",
-				RootDir: "my-custom-mm",
-				Repos:   []CustomRepo{{URL: "git@example.com:mm.git", Name: "mm"}},
+				Name:       "custom-mm",
+				DefaultDir: "my-custom-mm",
+				Repos:      []TemplateRepo{{CloneURL: "git@example.com:mm.git", Name: "mm"}},
 			},
 		},
 	}
@@ -246,12 +246,12 @@ func TestProjectForPrefix_NilConfig(t *testing.T) {
 
 func TestProjectForPrefix_CustomWithClaudeMD(t *testing.T) {
 	cfg := &Config{
-		Projects: map[string]*CustomProject{
+		Projects: map[string]*ProjectTemplate{
 			"MYAPP": {
-				Name:     "my-app",
-				RootDir:  "my-app",
-				Repos:    []CustomRepo{{URL: "git@example.com:app.git", Name: "app"}},
-				ClaudeMD: "# My App\nCustom instructions.",
+				Name:       "my-app",
+				DefaultDir: "my-app",
+				Repos:      []TemplateRepo{{CloneURL: "git@example.com:app.git", Name: "app"}},
+				ClaudeMD:   "# My App\nCustom instructions.",
 			},
 		},
 	}
@@ -273,11 +273,11 @@ func TestProjectForPrefix_CustomWithClaudeMD(t *testing.T) {
 
 func TestProjectForPrefix_ClaudeMDDoesNotOverrideInjectFiles(t *testing.T) {
 	cfg := &Config{
-		Projects: map[string]*CustomProject{
+		Projects: map[string]*ProjectTemplate{
 			"TEST": {
 				Name:        "test-proj",
-				RootDir:     "test-proj",
-				Repos:       []CustomRepo{{URL: "git@example.com:test.git", Name: "test"}},
+				DefaultDir:  "test-proj",
+				Repos:       []TemplateRepo{{CloneURL: "git@example.com:test.git", Name: "test"}},
 				InjectFiles: map[string]string{"CLAUDE.md": "explicit content"},
 				ClaudeMD:    "shorthand content",
 			},
@@ -294,11 +294,11 @@ func TestProjectForPrefix_ClaudeMDDoesNotOverrideInjectFiles(t *testing.T) {
 
 func TestProjectForPrefix_CustomWithContainerImage(t *testing.T) {
 	cfg := &Config{
-		Projects: map[string]*CustomProject{
+		Projects: map[string]*ProjectTemplate{
 			"MYAPP": {
 				Name:           "my-app",
-				RootDir:        "my-app",
-				Repos:          []CustomRepo{{URL: "git@example.com:app.git", Name: "app"}},
+				DefaultDir:     "my-app",
+				Repos:          []TemplateRepo{{CloneURL: "git@example.com:app.git", Name: "app"}},
 				ContainerImage: "ghcr.io/myorg/my-sandbox:latest",
 			},
 		},
@@ -314,8 +314,8 @@ func TestProjectForPrefix_CustomWithContainerImage(t *testing.T) {
 
 func TestProjectForPrefix_UnknownPrefix(t *testing.T) {
 	cfg := &Config{
-		Projects: map[string]*CustomProject{
-			"MYAPP": {Name: "my-app", RootDir: "my-app"},
+		Projects: map[string]*ProjectTemplate{
+			"MYAPP": {Name: "my-app", DefaultDir: "my-app"},
 		},
 	}
 	dp := ProjectForPrefix(cfg, "NOPE")

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
@@ -10,67 +11,72 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var statusCmd = &cobra.Command{
-	Use:   "status [workspace]",
-	Short: "Show status of project or workspace",
-	Long: `Show the status of the current project or a specific workspace.
+func newStatusCmd(app *App, projectName *string, outputFormat *string) *cobra.Command {
+	return &cobra.Command{
+		Use:   "status [workspace]",
+		Short: "Show status of project or workspace",
+		Long: `Show the status of the current project or a specific workspace.
 
 Without arguments, shows project overview (or workspace status if in a workspace directory).
 With a workspace name, shows detailed status for that workspace.`,
-	Args:              cobra.MaximumNArgs(1),
-	RunE:              runStatus,
-	ValidArgsFunction: completeWorkspaceNames,
+		Args:          cobra.MaximumNArgs(1),
+		SilenceUsage:  true,
+		SilenceErrors: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx := cmd.Context()
+
+			proj, err := getProject(app, *projectName, ctx)
+			if err != nil {
+				return err
+			}
+
+			// Determine workspace name from args or current directory
+			var workspaceName string
+			if len(args) > 0 {
+				workspaceName = args[0]
+			} else {
+				cwd, _ := os.Getwd()
+				_, name, _ := app.Coord.GetCurrentWorkspace(ctx, cwd)
+				workspaceName = name
+			}
+
+			if workspaceName == "" {
+				return showProjectStatus(cmd, app, ctx, proj, outputFormat)
+			}
+
+			return showWorkspaceStatus(cmd, app, ctx, proj, workspaceName, outputFormat)
+		},
+		ValidArgsFunction: func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+			return completeWorkspaceNames(app, *projectName, cmd, args, toComplete)
+		},
+	}
 }
 
-func init() {
-	rootCmd.AddCommand(statusCmd)
-}
+func showProjectStatus(cmd *cobra.Command, app *App, ctx context.Context, proj *co.Project, outputFormat *string) error {
+	w := cmd.OutOrStdout()
 
-func runStatus(cmd *cobra.Command, args []string) error {
-	ctx := context.Background()
-
-	proj, err := getProject(ctx)
+	status, err := app.Coord.GetProjectStatus(ctx, proj)
 	if err != nil {
 		return err
 	}
 
-	// Determine workspace name from args or current directory
-	var workspaceName string
-	if len(args) > 0 {
-		workspaceName = args[0]
-	} else {
-		cwd, _ := os.Getwd()
-		_, name, _ := coord.GetCurrentWorkspace(ctx, cwd)
-		workspaceName = name
+	if *outputFormat == "json" {
+		enc := json.NewEncoder(w)
+		enc.SetIndent("", "  ")
+		return enc.Encode(status)
 	}
 
-	if workspaceName == "" {
-		return showProjectStatus(ctx, proj)
-	}
-
-	return showWorkspaceStatus(ctx, proj, workspaceName)
-}
-
-func showProjectStatus(ctx context.Context, proj *co.Project) error {
-	status, err := coord.GetProjectStatus(ctx, proj)
-	if err != nil {
-		return err
-	}
-
-	fmt.Printf("Project: %s\n", status.Project.Name)
+	fmt.Fprintf(w, "Project: %s\n", status.Project.Name)
 	if status.Project.Description != "" {
-		fmt.Printf("Description: %s\n", status.Project.Description)
+		fmt.Fprintf(w, "Description: %s\n", status.Project.Description)
 	}
-	fmt.Printf("Root path: %s\n", status.Project.RootPath)
-	if status.Project.CopyPath != "" {
-		fmt.Printf("Copy path: %s\n", status.Project.CopyPath)
-	}
+	fmt.Fprintf(w, "Root path: %s\n", status.Project.RootPath)
 	if len(status.Project.CopyPaths) > 0 {
-		fmt.Printf("Copy paths: %s\n", strings.Join(status.Project.CopyPaths, ", "))
+		fmt.Fprintf(w, "Copy paths: %s\n", strings.Join(status.Project.CopyPaths, ", "))
 	}
-	fmt.Println()
+	fmt.Fprintln(w)
 
-	fmt.Printf("Repositories (%d):\n", len(status.RepoStatuses))
+	fmt.Fprintf(w, "Repositories (%d):\n", len(status.RepoStatuses))
 	for _, rs := range status.RepoStatuses {
 		statusStr := "ok"
 		if rs.Error != "" {
@@ -78,17 +84,17 @@ func showProjectStatus(ctx context.Context, proj *co.Project) error {
 		} else if rs.Dirty {
 			statusStr = "dirty"
 		}
-		fmt.Printf("  - %s [%s] (%s)\n", rs.Name, rs.Branch, statusStr)
+		fmt.Fprintf(w, "  - %s [%s] (%s)\n", rs.Name, rs.Branch, statusStr)
 	}
-	fmt.Println()
+	fmt.Fprintln(w)
 
-	fmt.Printf("Workspaces (%d):\n", len(status.Project.Workspaces))
+	fmt.Fprintf(w, "Workspaces (%d):\n", len(status.Project.Workspaces))
 	if len(status.Project.Workspaces) == 0 {
-		fmt.Println("  (none)")
+		fmt.Fprintln(w, "  (none)")
 	}
-	for _, w := range status.Project.Workspaces {
+	for _, ws := range status.Project.Workspaces {
 		var created, failed int
-		for _, state := range w.RepoStates {
+		for _, state := range ws.RepoStates {
 			if state.Status == co.RepoStatusCreated {
 				created++
 			} else {
@@ -99,37 +105,45 @@ func showProjectStatus(ctx context.Context, proj *co.Project) error {
 		if failed > 0 {
 			statusStr += fmt.Sprintf(", %d failed", failed)
 		}
-		fmt.Printf("  - %s (%s)\n", w.Name, statusStr)
+		fmt.Fprintf(w, "  - %s (%s)\n", ws.Name, statusStr)
 	}
 
 	return nil
 }
 
-func showWorkspaceStatus(ctx context.Context, proj *co.Project, workspaceName string) error {
-	status, err := coord.GetWorkspaceStatus(ctx, proj, workspaceName)
+func showWorkspaceStatus(cmd *cobra.Command, app *App, ctx context.Context, proj *co.Project, workspaceName string, outputFormat *string) error {
+	w := cmd.OutOrStdout()
+
+	status, err := app.Coord.GetWorkspaceStatus(ctx, proj, workspaceName)
 	if err != nil {
 		return err
 	}
 
-	fmt.Printf("Workspace: %s\n", status.Workspace.Name)
-	if status.Workspace.ParentWorkspace != "" {
-		fmt.Printf("Parent: %s\n", status.Workspace.ParentWorkspace)
+	if *outputFormat == "json" {
+		enc := json.NewEncoder(w)
+		enc.SetIndent("", "  ")
+		return enc.Encode(status)
 	}
-	fmt.Printf("Path: %s\n", status.Workspace.Path)
-	fmt.Printf("Created: %s\n", status.Workspace.CreatedAt.Format("2006-01-02 15:04:05"))
-	fmt.Println()
 
-	fmt.Println("Repositories:")
+	fmt.Fprintf(w, "Workspace: %s\n", status.Workspace.Name)
+	if status.Workspace.ParentWorkspace != "" {
+		fmt.Fprintf(w, "Parent: %s\n", status.Workspace.ParentWorkspace)
+	}
+	fmt.Fprintf(w, "Path: %s\n", status.Workspace.Path)
+	fmt.Fprintf(w, "Created: %s\n", status.Workspace.CreatedAt.Format("2006-01-02 15:04:05"))
+	fmt.Fprintln(w)
+
+	fmt.Fprintln(w, "Repositories:")
 	for _, rs := range status.RepoStatuses {
 		if rs.Status == "failed" {
-			fmt.Printf("  - %s: FAILED\n", rs.Name)
+			fmt.Fprintf(w, "  - %s: FAILED\n", rs.Name)
 			continue
 		}
 
-		fmt.Printf("  - %s\n", rs.Name)
-		fmt.Printf("      Branch: %s\n", rs.Branch)
-		fmt.Printf("      Path: %s\n", rs.WorktreePath)
-		fmt.Printf("      Status: %s\n", rs.Status)
+		fmt.Fprintf(w, "  - %s\n", rs.Name)
+		fmt.Fprintf(w, "      Branch: %s\n", rs.Branch)
+		fmt.Fprintf(w, "      Path: %s\n", rs.WorktreePath)
+		fmt.Fprintf(w, "      Status: %s\n", rs.Status)
 	}
 
 	return nil

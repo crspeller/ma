@@ -8,12 +8,6 @@ type WorktreeOptions struct {
 	BaseBranch   string // Branch to base new branch on (if CreateBranch is true)
 }
 
-// CreateBranchOptions for creating branches
-type CreateBranchOptions struct {
-	BaseBranch string // Branch to base new branch on
-	Force      bool   // Force creation (overwrite if exists)
-}
-
 // Worktree represents a git worktree
 type Worktree struct {
 	Path   string
@@ -29,7 +23,7 @@ type Repository interface {
 	ListWorktrees(ctx context.Context) ([]Worktree, error)
 
 	// Branch operations
-	CreateBranch(ctx context.Context, name string, opts CreateBranchOptions) error
+	CreateBranch(ctx context.Context, name, baseBranch string, force bool) error
 	DeleteBranch(ctx context.Context, name string, force bool) error
 	BranchExists(ctx context.Context, name string) (bool, error)
 	RemoteBranchExists(ctx context.Context, name string) (bool, error)

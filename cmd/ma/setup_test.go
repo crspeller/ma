@@ -11,6 +11,7 @@ import (
 	co "github.com/christopher/co"
 	"github.com/christopher/co/config"
 	"github.com/christopher/co/coordinator"
+	"github.com/christopher/co/internal/git"
 )
 
 func TestTicketPrefix(t *testing.T) {
@@ -95,7 +96,7 @@ type mockCloser struct{}
 
 func (m *mockCloser) Close() error { return nil }
 
-// setupMockOpener implements coordinator.GitOpener for setup tests.
+// setupMockOpener implements git.Opener for setup tests.
 type setupMockOpener struct {
 	repos map[string]*setupMockRepo
 }
@@ -104,7 +105,7 @@ func newSetupMockOpener() *setupMockOpener {
 	return &setupMockOpener{repos: make(map[string]*setupMockRepo)}
 }
 
-func (m *setupMockOpener) Open(ctx context.Context, path string) (coordinator.GitRepository, error) {
+func (m *setupMockOpener) Open(ctx context.Context, path string) (git.Repository, error) {
 	repo, ok := m.repos[path]
 	if !ok {
 		return nil, errors.New("repo not found: " + path)
@@ -125,19 +126,22 @@ func (m *setupMockOpener) Discover(ctx context.Context, rootPath string) ([]stri
 	return paths, nil
 }
 
-// setupMockRepo implements coordinator.GitRepository.
+// setupMockRepo implements git.Repository.
 type setupMockRepo struct {
 	path          string
 	defaultBranch string
 }
 
-func (r *setupMockRepo) CreateWorktree(ctx context.Context, path, branch string, opts coordinator.WorktreeOptions) error {
+func (r *setupMockRepo) CreateWorktree(ctx context.Context, path, branch string, opts git.WorktreeOptions) error {
 	return nil
 }
 func (r *setupMockRepo) RemoveWorktree(ctx context.Context, path string, force bool) error {
 	return nil
 }
-func (r *setupMockRepo) CreateBranch(ctx context.Context, name string, baseBranch string, force bool) error {
+func (r *setupMockRepo) ListWorktrees(ctx context.Context) ([]git.Worktree, error) {
+	return nil, nil
+}
+func (r *setupMockRepo) CreateBranch(ctx context.Context, name, baseBranch string, force bool) error {
 	return nil
 }
 func (r *setupMockRepo) DeleteBranch(ctx context.Context, name string, force bool) error {
@@ -421,12 +425,12 @@ func TestEnsureDefaultProject_CustomProject(t *testing.T) {
 
 	cfg := &config.Config{
 		ProjectRoots: map[string]string{"custom-proj": tmpDir},
-		Projects: map[string]*config.CustomProject{
+		Projects: map[string]*config.ProjectTemplate{
 			"CUSTOM": {
-				Name:     "custom-proj",
-				RootDir:  "custom-proj",
-				Repos:    []config.CustomRepo{{URL: "git@example.com:repo.git", Name: "repo"}},
-				ClaudeMD: "# Custom",
+				Name:       "custom-proj",
+				DefaultDir: "custom-proj",
+				Repos:      []config.TemplateRepo{{CloneURL: "git@example.com:repo.git", Name: "repo"}},
+				ClaudeMD:   "# Custom",
 			},
 		},
 	}

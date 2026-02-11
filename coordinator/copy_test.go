@@ -25,9 +25,9 @@ func TestCopyWorkspaceFiles_File(t *testing.T) {
 	}
 
 	proj := &co.Project{
-		Name:     "test-proj",
-		RootPath: baseDir,
-		CopyPath: "shared/config.txt",
+		Name:      "test-proj",
+		RootPath:  baseDir,
+		CopyPaths: []string{"shared/config.txt"},
 		Repositories: []co.Repository{
 			{Name: "repo1", Path: repoDir, DefaultBranch: "main"},
 		},
@@ -79,9 +79,9 @@ func TestCopyWorkspaceFiles_Directory(t *testing.T) {
 	}
 
 	proj := &co.Project{
-		Name:     "test-proj",
-		RootPath: baseDir,
-		CopyPath: "shared",
+		Name:      "test-proj",
+		RootPath:  baseDir,
+		CopyPaths: []string{"shared"},
 		Repositories: []co.Repository{
 			{Name: "repo1", Path: repoDir, DefaultBranch: "main"},
 		},
@@ -129,8 +129,8 @@ func TestCopyWorkspaceFiles_NoCopyPath(t *testing.T) {
 func TestCopyWorkspaceFiles_WorkspaceNotFound(t *testing.T) {
 	ctx := context.Background()
 	proj := &co.Project{
-		Name:     "test-proj",
-		CopyPath: "shared/config.txt",
+		Name:      "test-proj",
+		CopyPaths: []string{"shared/config.txt"},
 	}
 
 	coord := New(nil, nil)
@@ -154,9 +154,9 @@ func TestCopyWorkspaceFiles_SkipsNonCreatedRepo(t *testing.T) {
 	}
 
 	proj := &co.Project{
-		Name:     "test-proj",
-		RootPath: baseDir,
-		CopyPath: "shared/config.txt",
+		Name:      "test-proj",
+		RootPath:  baseDir,
+		CopyPaths: []string{"shared/config.txt"},
 		Repositories: []co.Repository{
 			{Name: "repo1", Path: repo1Dir, DefaultBranch: "main"},
 			{Name: "repo2", Path: repo2Dir, DefaultBranch: "main"},
@@ -201,9 +201,9 @@ func TestCopyWorkspaceFiles_SkipsMissingSource(t *testing.T) {
 	}
 
 	proj := &co.Project{
-		Name:     "test-proj",
-		RootPath: baseDir,
-		CopyPath: "shared/config.txt",
+		Name:      "test-proj",
+		RootPath:  baseDir,
+		CopyPaths: []string{"shared/config.txt"},
 		Repositories: []co.Repository{
 			{Name: "repo1", Path: repoDir, DefaultBranch: "main"},
 		},
@@ -304,8 +304,8 @@ func TestCopyWorkspaceFiles_MixedSingularAndPlural(t *testing.T) {
 	proj := &co.Project{
 		Name:     "test-proj",
 		RootPath: baseDir,
-		CopyPath: "shared/config.txt",
 		CopyPaths: []string{
+			"shared/config.txt",
 			"server/override.mk",
 		},
 		Repositories: []co.Repository{
@@ -403,9 +403,9 @@ func TestCopyWorkspaceFiles_RepoNotInStates(t *testing.T) {
 	}
 
 	proj := &co.Project{
-		Name:     "test-proj",
-		RootPath: baseDir,
-		CopyPath: "shared/config.txt",
+		Name:      "test-proj",
+		RootPath:  baseDir,
+		CopyPaths: []string{"shared/config.txt"},
 		Repositories: []co.Repository{
 			{Name: "repo1", Path: repoDir, DefaultBranch: "main"},
 		},

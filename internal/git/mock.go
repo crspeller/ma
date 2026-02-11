@@ -70,7 +70,7 @@ func (m *MockRepository) ListWorktrees(ctx context.Context) ([]Worktree, error) 
 	return result, nil
 }
 
-func (m *MockRepository) CreateBranch(ctx context.Context, name string, opts CreateBranchOptions) error {
+func (m *MockRepository) CreateBranch(ctx context.Context, name, baseBranch string, force bool) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.CreateBranchErr != nil {

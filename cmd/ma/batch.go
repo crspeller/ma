@@ -8,6 +8,7 @@ import (
 	"os"
 	"sync"
 
+	"github.com/christopher/co/exitcode"
 	"github.com/spf13/cobra"
 )
 
@@ -115,7 +116,7 @@ func (a *App) RunBatch(ctx context.Context, opts BatchOptions) error {
 	}
 
 	if batch.Failed > 0 {
-		return wrapExit(ExitPartialSuccess, fmt.Errorf("%d/%d tickets failed", batch.Failed, batch.Total))
+		return exitcode.Wrap(exitcode.PartialSuccess, fmt.Errorf("%d/%d tickets failed", batch.Failed, batch.Total))
 	}
 	return nil
 }

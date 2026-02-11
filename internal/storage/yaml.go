@@ -122,6 +122,11 @@ func atomicWriteFile(path string, data []byte, perm os.FileMode) error {
 	return nil
 }
 
+// legacyProjectFile is used to read the deprecated copy_path field during migration.
+type legacyProjectFile struct {
+	CopyPath string `yaml:"copy_path"`
+}
+
 // LoadProject loads a project configuration from disk
 func (s *Store) LoadProject(name string) (*co.Project, error) {
 	path := s.ProjectPath(name)
@@ -137,6 +142,22 @@ func (s *Store) LoadProject(name string) (*co.Project, error) {
 	var file ProjectFile
 	if err := yaml.Unmarshal(data, &file); err != nil {
 		return nil, fmt.Errorf("unmarshal project: %w", err)
+	}
+
+	// Backward compat: migrate deprecated copy_path to copy_paths
+	var legacy legacyProjectFile
+	_ = yaml.Unmarshal(data, &legacy)
+	if legacy.CopyPath != "" {
+		found := false
+		for _, p := range file.Project.CopyPaths {
+			if p == legacy.CopyPath {
+				found = true
+				break
+			}
+		}
+		if !found {
+			file.Project.CopyPaths = append([]string{legacy.CopyPath}, file.Project.CopyPaths...)
+		}
 	}
 
 	return &file.Project, nil

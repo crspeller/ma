@@ -9,18 +9,16 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/christopher/co/coordinator"
+	"github.com/christopher/co/internal/git"
+	"github.com/christopher/co/internal/storage"
 )
 
 // runCoInProcess executes a co command in-process via cobra, capturing stdout/stderr.
 // This provides real coverage of the CLI code unlike out-of-process binary execution.
 func runCoInProcess(t *testing.T, dir, coHome string, args ...string) (string, string, error) {
 	t.Helper()
-
-	// Reset flag variables to defaults between invocations
-	fromWorkspace = ""
-	baseBranch = ""
-	forceDelete = false
-	projectName = ""
 
 	// Save and restore working directory
 	origDir, err := os.Getwd()
@@ -32,11 +30,12 @@ func runCoInProcess(t *testing.T, dir, coHome string, args ...string) (string, s
 	}
 	defer os.Chdir(origDir)
 
-	// Set CO_HOME environment variable (restored on test cleanup)
-	t.Setenv("CO_HOME", coHome)
-
-	// Suppress cobra usage output on errors
-	rootCmd.SilenceUsage = true
+	// Build a fresh App and command tree for each invocation
+	store := storage.NewStore(coHome)
+	opener := git.NewGoGitOpener()
+	coord := coordinator.New(store, opener)
+	app := &App{Coord: coord}
+	rootCmd := NewRootCmd(app)
 
 	// Capture stdout via pipe
 	origStdout := os.Stdout
@@ -506,8 +505,9 @@ func TestIntegration_RmDirtyWorkspace(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected delete to fail for dirty workspace")
 	}
-	if !strings.Contains(stderr, "uncommitted changes") && !strings.Contains(stderr, "dirty") {
-		t.Errorf("expected error about uncommitted changes, got: %s", stderr)
+	errOutput := stderr + err.Error()
+	if !strings.Contains(errOutput, "uncommitted changes") && !strings.Contains(errOutput, "dirty") {
+		t.Errorf("expected error about uncommitted changes, got stderr: %s, err: %v", stderr, err)
 	}
 
 	// Workspace should still exist
@@ -739,8 +739,9 @@ func TestIntegration_CopyNoCopyPath(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error for missing copy_path")
 	}
-	if !strings.Contains(stderr, "no copy_path") {
-		t.Errorf("expected 'no copy_path' in stderr, got: %s", stderr)
+	errOutput := stderr + err.Error()
+	if !strings.Contains(errOutput, "no copy_path") {
+		t.Errorf("expected 'no copy_path' in output, got stderr: %s, err: %v", stderr, err)
 	}
 }
 
@@ -803,8 +804,8 @@ func TestIntegration_StatusWithDescription(t *testing.T) {
 	if !strings.Contains(stdout, "Description: My test project") {
 		t.Errorf("expected description in output, got: %s", stdout)
 	}
-	if !strings.Contains(stdout, "Copy path: shared/config.txt") {
-		t.Errorf("expected copy path in output, got: %s", stdout)
+	if !strings.Contains(stdout, "Copy paths: shared/config.txt") {
+		t.Errorf("expected copy paths in output, got: %s", stdout)
 	}
 }
 

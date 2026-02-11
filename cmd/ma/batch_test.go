@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/christopher/co/config"
+	"github.com/christopher/co/exitcode"
 	"github.com/christopher/co/ticket"
 )
 
@@ -71,9 +72,9 @@ func TestRunBatch_PartialFailure(t *testing.T) {
 	}
 
 	// Check exit code
-	code := exitCodeFor(err)
-	if code != ExitPartialSuccess {
-		t.Errorf("expected ExitPartialSuccess (%d), got %d", ExitPartialSuccess, code)
+	code := exitcode.CodeFor(err)
+	if code != exitcode.PartialSuccess {
+		t.Errorf("expected PartialSuccess (%d), got %d", exitcode.PartialSuccess, code)
 	}
 
 	runner.mu.Lock()

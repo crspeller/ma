@@ -18,7 +18,7 @@ func TestCoordinatorManager_Get_NotFound(t *testing.T) {
 		Workspaces: []co.Workspace{},
 	}
 
-	mgr := NewCoordinatorManager(coord, proj)
+	mgr := New(coord, proj)
 
 	_, err := mgr.Get("nonexistent")
 	if err == nil {
@@ -40,7 +40,7 @@ func TestCoordinatorManager_List_WithWorkspaces(t *testing.T) {
 		},
 	}
 
-	mgr := NewCoordinatorManager(coord, proj)
+	mgr := New(coord, proj)
 
 	workspaces, err := mgr.List()
 	if err != nil {
@@ -62,14 +62,14 @@ func TestCoordinatorManager_Get_Success(t *testing.T) {
 		},
 	}
 
-	mgr := NewCoordinatorManager(coord, proj)
+	mgr := New(coord, proj)
 
 	ws, err := mgr.Get("ws-1")
 	if err != nil {
 		t.Fatalf("Get failed: %v", err)
 	}
-	if ws.ID != "ws-1" {
-		t.Errorf("expected ID 'ws-1', got %q", ws.ID)
+	if ws.Name != "ws-1" {
+		t.Errorf("expected Name 'ws-1', got %q", ws.Name)
 	}
 	if ws.Path != "/tmp/ws/ws-1" {
 		t.Errorf("expected path '/tmp/ws/ws-1', got %q", ws.Path)
@@ -77,17 +77,27 @@ func TestCoordinatorManager_Get_Success(t *testing.T) {
 }
 
 func TestCoordinatorManager_UpdateMetadata(t *testing.T) {
-	coord := coordinator.New(nil, nil)
+	tmpDir := t.TempDir()
+	store := storage.NewStore(tmpDir)
+
 	proj := &co.Project{
 		Name: "test",
 		Workspaces: []co.Workspace{
 			{Name: "ws-1", Path: "/tmp/ws/ws-1"},
 		},
 	}
+	if err := store.SaveProject(proj); err != nil {
+		t.Fatalf("save project: %v", err)
+	}
+	proj, err := store.LoadProject("test")
+	if err != nil {
+		t.Fatalf("load project: %v", err)
+	}
 
-	mgr := NewCoordinatorManager(coord, proj)
+	coord := coordinator.New(store, nil)
+	mgr := New(coord, proj)
 
-	err := mgr.UpdateMetadata("ws-1", Metadata{"session_id": "sess-123"})
+	err = mgr.UpdateMetadata("ws-1", Metadata{"session_id": "sess-123"})
 	if err != nil {
 		t.Fatalf("UpdateMetadata failed: %v", err)
 	}
@@ -103,15 +113,25 @@ func TestCoordinatorManager_UpdateMetadata(t *testing.T) {
 }
 
 func TestCoordinatorManager_UpdateMetadata_NotFound(t *testing.T) {
-	coord := coordinator.New(nil, nil)
+	tmpDir := t.TempDir()
+	store := storage.NewStore(tmpDir)
+
 	proj := &co.Project{
 		Name:       "test",
 		Workspaces: []co.Workspace{},
 	}
+	if err := store.SaveProject(proj); err != nil {
+		t.Fatalf("save project: %v", err)
+	}
+	proj, err := store.LoadProject("test")
+	if err != nil {
+		t.Fatalf("load project: %v", err)
+	}
 
-	mgr := NewCoordinatorManager(coord, proj)
+	coord := coordinator.New(store, nil)
+	mgr := New(coord, proj)
 
-	err := mgr.UpdateMetadata("nonexistent", Metadata{"key": "value"})
+	err = mgr.UpdateMetadata("nonexistent", Metadata{"key": "value"})
 	if err == nil {
 		t.Fatal("expected error for nonexistent workspace")
 	}
@@ -129,7 +149,7 @@ func setupBridgeWithCoordinator(t *testing.T) (Manager, *co.Project) {
 	mockRepo := git.NewMockRepository(repoPath, "main", "abc123def456789012345678901234567890abcd")
 	mockOpener := git.NewMockOpener()
 	mockOpener.AddRepo(mockRepo)
-	gitOpener := coordinator.NewGitOpenerAdapter(mockOpener)
+	gitOpener := mockOpener
 
 	proj := &co.Project{
 		Name:     "test-proj",
@@ -148,7 +168,7 @@ func setupBridgeWithCoordinator(t *testing.T) (Manager, *co.Project) {
 	}
 
 	coord := coordinator.New(store, gitOpener)
-	mgr := NewCoordinatorManager(coord, proj)
+	mgr := New(coord, proj)
 
 	return mgr, proj
 }
@@ -166,14 +186,14 @@ func TestCoordinatorManager_Create_Success(t *testing.T) {
 		t.Fatalf("Create failed: %v", err)
 	}
 
-	if ws.ID != "ws-1" {
-		t.Errorf("expected ID 'ws-1', got %q", ws.ID)
+	if ws.Name != "ws-1" {
+		t.Errorf("expected Name 'ws-1', got %q", ws.Name)
 	}
 	if ws.Path == "" {
 		t.Error("expected non-empty path")
 	}
-	if ws.BranchName != "co/ws-1" {
-		t.Errorf("expected branch 'co/ws-1', got %q", ws.BranchName)
+	if ExtractBranchName(ws) != "co/ws-1" {
+		t.Errorf("expected branch 'co/ws-1', got %q", ExtractBranchName(ws))
 	}
 	if ws.Metadata["ticket"] != "PROJ-123" {
 		t.Errorf("expected metadata ticket 'PROJ-123', got %q", ws.Metadata["ticket"])
@@ -184,8 +204,8 @@ func TestCoordinatorManager_Create_Success(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Get after Create: %v", err)
 	}
-	if got.ID != "ws-1" {
-		t.Errorf("Get ID: expected 'ws-1', got %q", got.ID)
+	if got.Name != "ws-1" {
+		t.Errorf("Get Name: expected 'ws-1', got %q", got.Name)
 	}
 	if got.Metadata["ticket"] != "PROJ-123" {
 		t.Errorf("Get metadata: expected 'PROJ-123', got %q", got.Metadata["ticket"])
@@ -234,7 +254,7 @@ func TestCoordinatorManager_Cleanup_Success(t *testing.T) {
 		t.Fatalf("Create: %v", err)
 	}
 
-	err = mgr.Cleanup("ws-del")
+	err = mgr.Cleanup(ctx, "ws-del")
 	if err != nil {
 		t.Fatalf("Cleanup: %v", err)
 	}
@@ -249,7 +269,7 @@ func TestCoordinatorManager_Cleanup_Success(t *testing.T) {
 func TestCoordinatorManager_Cleanup_NotFound(t *testing.T) {
 	mgr, _ := setupBridgeWithCoordinator(t)
 
-	err := mgr.Cleanup("nonexistent")
+	err := mgr.Cleanup(context.Background(), "nonexistent")
 	if err == nil {
 		t.Fatal("expected error for nonexistent workspace")
 	}
@@ -270,7 +290,7 @@ func TestCoordinatorManager_Cleanup_RemovesMetadata(t *testing.T) {
 	}
 
 	// Cleanup
-	err = mgr.Cleanup("ws-meta")
+	err = mgr.Cleanup(ctx, "ws-meta")
 	if err != nil {
 		t.Fatalf("Cleanup: %v", err)
 	}

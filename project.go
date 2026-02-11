@@ -6,8 +6,7 @@ type Project struct {
 	Description     string            `yaml:"description,omitempty"`
 	RootPath        string            `yaml:"root_path"`                   // Where root repos live
 	Repositories    []Repository      `yaml:"repositories"`                // Auto-discovered repos
-	CopyPath        string            `yaml:"copy_path,omitempty"`         // Path to copy to all workspaces
-	CopyPaths       []string          `yaml:"copy_paths,omitempty"`        // Multiple paths to copy to all workspaces
+	CopyPaths       []string          `yaml:"copy_paths,omitempty"`        // Paths to copy to all workspaces
 	InjectFiles     map[string]string `yaml:"inject_files,omitempty"`      // Static files to write to workspace root
 	PostCreateHooks []string          `yaml:"post_create_hooks,omitempty"` // Commands to run after workspace creation
 	PostDeleteHooks []string          `yaml:"post_delete_hooks,omitempty"` // Commands to run before workspace deletion

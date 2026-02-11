@@ -375,10 +375,10 @@ projects:
 	if cp.Name != "my-app" {
 		t.Errorf("expected name 'my-app', got %q", cp.Name)
 	}
-	if cp.RootDir != "my-app" {
-		t.Errorf("expected root_dir 'my-app', got %q", cp.RootDir)
+	if cp.DefaultDir != "my-app" {
+		t.Errorf("expected root_dir 'my-app', got %q", cp.DefaultDir)
 	}
-	if len(cp.Repos) != 1 || cp.Repos[0].URL != "git@example.com:app.git" {
+	if len(cp.Repos) != 1 || cp.Repos[0].CloneURL != "git@example.com:app.git" {
 		t.Errorf("unexpected repos: %v", cp.Repos)
 	}
 	if cp.ClaudeMD != "# My App" {

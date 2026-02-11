@@ -9,6 +9,11 @@ import (
 	"strings"
 )
 
+var (
+	_ Repository = (*GoGitRepository)(nil)
+	_ Opener     = (*GoGitOpener)(nil)
+)
+
 // GoGitRepository implements Repository using git CLI commands
 // We use the git CLI instead of go-git because go-git has limited worktree support
 type GoGitRepository struct {
@@ -131,14 +136,14 @@ func (r *GoGitRepository) ListWorktrees(ctx context.Context) ([]Worktree, error)
 	return worktrees, nil
 }
 
-func (r *GoGitRepository) CreateBranch(ctx context.Context, name string, opts CreateBranchOptions) error {
+func (r *GoGitRepository) CreateBranch(ctx context.Context, name, baseBranch string, force bool) error {
 	args := []string{"branch"}
-	if opts.Force {
+	if force {
 		args = append(args, "-f")
 	}
 	args = append(args, name)
-	if opts.BaseBranch != "" {
-		args = append(args, opts.BaseBranch)
+	if baseBranch != "" {
+		args = append(args, baseBranch)
 	}
 	_, err := r.runGit(ctx, args...)
 	return err
