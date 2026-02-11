@@ -99,7 +99,7 @@ Key properties:
 - SSH agent forwarding and `gh` CLI auth mounted read-only
 - Prompts delivered via file (`.ma-prompt.md`) to avoid shell escaping issues
 
-Default image: `ghcr.io/mattermost/ma-sandbox:latest`
+Default image: `ghcr.io/mattermost/ma-sandbox:latest`. To build locally instead: `./build-sandbox.sh` (builds from `docker/Dockerfile` and sets `sandbox.image` in config).
 
 ## Project Templates
 
@@ -155,6 +155,7 @@ webhook:
 go build ./cmd/ma           # build ma
 go build ./cmd/co           # build co (workspace engine)
 go test ./...               # run all tests
+./build-sandbox.sh          # build sandbox image locally + update config
 ```
 
 Set version at build time:

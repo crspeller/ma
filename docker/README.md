@@ -25,6 +25,14 @@ Docker image extending the [Claude Code devcontainer](https://github.com/anthrop
 
 ## Build Locally
 
+From the repo root, the convenience script builds and updates your config in one step:
+
+```bash
+./build-sandbox.sh    # builds ma-sandbox:local + sets sandbox.image in ~/.config/ma/config.yaml
+```
+
+Or build manually:
+
 ```bash
 cd docker/
 docker build \

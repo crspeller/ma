@@ -120,13 +120,6 @@ func stepWriteConfig(opts initOptions) stepResult {
 		}
 	}
 
-	cfg := &config.Config{
-		JIRAEmail:    opts.JIRAEmail,
-		JIRAAPIToken: opts.JIRAToken,
-		JIRABaseURL:  opts.JIRABaseURL,
-		Agent:        "claude-code",
-	}
-
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return stepResult{Name: "Config", Status: "fail", Message: err.Error()}
@@ -135,6 +128,19 @@ func stepWriteConfig(opts initOptions) stepResult {
 
 	if err := os.MkdirAll(filepath.Dir(configPath), 0755); err != nil {
 		return stepResult{Name: "Config", Status: "fail", Message: err.Error()}
+	}
+
+	// Load existing config to preserve settings like sandbox.image.
+	cfg, _ := config.LoadFrom(configPath)
+	if cfg == nil {
+		cfg = &config.Config{}
+	}
+
+	cfg.JIRAEmail = opts.JIRAEmail
+	cfg.JIRAAPIToken = opts.JIRAToken
+	cfg.JIRABaseURL = opts.JIRABaseURL
+	if cfg.Agent == "" {
+		cfg.Agent = "claude-code"
 	}
 
 	data, _ := yaml.Marshal(cfg)
@@ -197,7 +203,11 @@ func stepPullImage(ctx context.Context, image string) stepResult {
 	}
 	c := &sandbox.Container{Image: image}
 	if err := c.Ensure(ctx); err != nil {
-		return stepResult{Name: "Sandbox Image", Status: "warn", Message: "pull failed: " + err.Error()}
+		return stepResult{
+			Name:    "Sandbox Image",
+			Status:  "warn",
+			Message: fmt.Sprintf("pull failed: %v; to build locally run: ./build-sandbox.sh", err),
+		}
 	}
 	return stepResult{Name: "Sandbox Image", Status: "ok", Message: image}
 }

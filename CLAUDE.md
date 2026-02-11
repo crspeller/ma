@@ -6,6 +6,7 @@ Two CLIs in one module: `ma` orchestrates JIRA tickets through coding agents, `c
 - `go build ./cmd/ma` - Build ma
 - `go build ./cmd/co` - Build co
 - `go test ./...` - Run all tests
+- `./build-sandbox.sh` - Build sandbox Docker image locally and set `sandbox.image` in config
 
 ## Architecture
 
