@@ -58,6 +58,8 @@ func TestLoadFrom_DefaultAgent(t *testing.T) {
 
 func TestLoadFrom_EmptyFile(t *testing.T) {
 	t.Setenv("JIRA_API_TOKEN", "")
+	t.Setenv("JIRA_USERNAME", "")
+	t.Setenv("JIRA_URL", "")
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.yaml")
 
@@ -130,6 +132,76 @@ jira_api_token: file-token
 
 	if cfg.JIRAAPIToken != "env-token" {
 		t.Errorf("expected env override 'env-token', got %q", cfg.JIRAAPIToken)
+	}
+}
+
+func TestLoadFrom_EnvOverride_JIRAUsername(t *testing.T) {
+	t.Setenv("JIRA_API_TOKEN", "")
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+
+	content := `jira_api_token: tok
+`
+	if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+
+	t.Setenv("JIRA_USERNAME", "env@example.com")
+
+	cfg, err := LoadFrom(path)
+	if err != nil {
+		t.Fatalf("LoadFrom failed: %v", err)
+	}
+
+	if cfg.JIRAEmail != "env@example.com" {
+		t.Errorf("expected env override 'env@example.com', got %q", cfg.JIRAEmail)
+	}
+}
+
+func TestLoadFrom_EnvOverride_JIRAUsername_NoOverrideFile(t *testing.T) {
+	t.Setenv("JIRA_API_TOKEN", "")
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+
+	content := `jira_email: file@example.com
+`
+	if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+
+	t.Setenv("JIRA_USERNAME", "env@example.com")
+
+	cfg, err := LoadFrom(path)
+	if err != nil {
+		t.Fatalf("LoadFrom failed: %v", err)
+	}
+
+	// File value should be preserved when present
+	if cfg.JIRAEmail != "file@example.com" {
+		t.Errorf("expected file value 'file@example.com', got %q", cfg.JIRAEmail)
+	}
+}
+
+func TestLoadFrom_EnvOverride_JIRAURL(t *testing.T) {
+	t.Setenv("JIRA_API_TOKEN", "")
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+
+	content := `jira_email: dev@example.com
+`
+	if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+
+	t.Setenv("JIRA_URL", "https://custom.atlassian.net")
+
+	cfg, err := LoadFrom(path)
+	if err != nil {
+		t.Fatalf("LoadFrom failed: %v", err)
+	}
+
+	if cfg.JIRABaseURL != "https://custom.atlassian.net" {
+		t.Errorf("expected env override 'https://custom.atlassian.net', got %q", cfg.JIRABaseURL)
 	}
 }
 

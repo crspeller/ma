@@ -66,8 +66,14 @@ func LoadFrom(path string) (*Config, error) {
 		cfg.JIRABaseURL = "https://mattermost.atlassian.net"
 	}
 
+	if v := os.Getenv("JIRA_USERNAME"); v != "" && cfg.JIRAEmail == "" {
+		cfg.JIRAEmail = v
+	}
 	if v := os.Getenv("JIRA_API_TOKEN"); v != "" {
 		cfg.JIRAAPIToken = v
+	}
+	if v := os.Getenv("JIRA_URL"); v != "" {
+		cfg.JIRABaseURL = v
 	}
 
 	return &cfg, nil
@@ -78,8 +84,14 @@ func defaults() *Config {
 		Agent:       "claude-code",
 		JIRABaseURL: "https://mattermost.atlassian.net",
 	}
+	if v := os.Getenv("JIRA_USERNAME"); v != "" {
+		cfg.JIRAEmail = v
+	}
 	if v := os.Getenv("JIRA_API_TOKEN"); v != "" {
 		cfg.JIRAAPIToken = v
+	}
+	if v := os.Getenv("JIRA_URL"); v != "" {
+		cfg.JIRABaseURL = v
 	}
 	return cfg
 }

@@ -46,6 +46,17 @@ and pulls the sandbox image.`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if opts.JIRAEmail == "" {
+				opts.JIRAEmail = os.Getenv("JIRA_USERNAME")
+			}
+			if opts.JIRAToken == "" {
+				opts.JIRAToken = os.Getenv("JIRA_API_TOKEN")
+			}
+			if !cmd.Flags().Changed("jira-url") {
+				if v := os.Getenv("JIRA_URL"); v != "" {
+					opts.JIRABaseURL = v
+				}
+			}
 			return runInit(cmd.Context(), opts)
 		},
 	}
