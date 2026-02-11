@@ -68,6 +68,7 @@ func resolveWorkspace(ctx context.Context, app *App, projectFlag string, ticketI
 	}
 	opener := coordinator.NewGitOpenerAdapter(git.NewGoGitOpener())
 	coord := coordinator.New(store, opener)
+	app.Coord = coord
 
 	// 1. If --project flag given, load that project directly
 	if projectFlag != "" {
@@ -118,6 +119,44 @@ func resolveWorkspace(ctx context.Context, app *App, projectFlag string, ticketI
 	return nil
 }
 
+// currentWorkspaceID infers the workspace name (ticket ID) from the current
+// working directory. Returns empty string if not in a workspace.
+func currentWorkspaceID(ctx context.Context, app *App) string {
+	if app.Coord == nil {
+		return ""
+	}
+	cwd, err := os.Getwd()
+	if err != nil {
+		return ""
+	}
+	_, name, err := app.Coord.GetCurrentWorkspace(ctx, cwd)
+	if err != nil || name == "" {
+		return ""
+	}
+	return name
+}
+
+// completeWorkspaceNames provides shell completion for workspace names.
+func completeWorkspaceNames(app *App) func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
+	return func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+		if len(args) > 0 {
+			return nil, cobra.ShellCompDirectiveNoFileComp
+		}
+		if app.Workspace == nil {
+			return nil, cobra.ShellCompDirectiveNoFileComp
+		}
+		workspaces, err := app.Workspace.List()
+		if err != nil {
+			return nil, cobra.ShellCompDirectiveError
+		}
+		var names []string
+		for _, ws := range workspaces {
+			names = append(names, ws.ID)
+		}
+		return names, cobra.ShellCompDirectiveNoFileComp
+	}
+}
+
 func newRootCmd(app *App) *cobra.Command {
 	var (
 		autoPR       bool
@@ -132,16 +171,21 @@ func newRootCmd(app *App) *cobra.Command {
 	)
 
 	rootCmd := &cobra.Command{
-		Use:   "ma <ticket-id>",
+		Use:   "ma [ticket-id]",
 		Short: "Run an agent on a JIRA ticket",
 		Long: `ma orchestrates JIRA tickets through coding agents.
+
+Run with no arguments to list workspaces.
 
 Given a ticket ID, ma fetches the ticket, creates an isolated workspace,
 and runs a coding agent inside a Docker sandbox to implement the ticket.
 
 The agent can create PRs, run tests, and follow project-specific guidelines
 automatically.`,
-		Example: `  # Run agent on a ticket
+		Example: `  # List all workspaces
+  ma
+
+  # Run agent on a ticket
   ma MM-1234
 
   # Run with automatic PR creation
@@ -161,10 +205,13 @@ automatically.`,
 
   # Review agent changes
   ma review MM-1234`,
-		Args:          cobra.RangeArgs(1, 2),
+		Args:          cobra.MaximumNArgs(2),
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if len(args) == 0 {
+				return runListWorkspaces(cmd, app, outputFormat)
+			}
 			opts := RunTicketOptions{
 				TicketID:     args[0],
 				Project:      project,
@@ -235,6 +282,115 @@ automatically.`,
 	return rootCmd
 }
 
+type listEntry struct {
+	Name    string `json:"name"`
+	Project string `json:"project"`
+	Path    string `json:"path"`
+	Branch  string `json:"branch"`
+}
+
+func runListWorkspaces(cmd *cobra.Command, app *App, outputFormat string) error {
+	w := cmd.OutOrStdout()
+
+	// Collect entries grouped by project (preserving order)
+	type projectGroup struct {
+		Name    string
+		Entries []listEntry
+	}
+	var groups []projectGroup
+
+	if app.Workspace != nil {
+		// Single project context
+		workspaces, err := app.ListWorkspaces()
+		if err != nil {
+			return err
+		}
+		g := projectGroup{Name: app.ProjectName}
+		for _, ws := range workspaces {
+			g.Entries = append(g.Entries, listEntry{
+				Name:    ws.ID,
+				Project: app.ProjectName,
+				Path:    ws.Path,
+				Branch:  ws.BranchName,
+			})
+		}
+		groups = append(groups, g)
+	} else {
+		// No project context — list across all projects
+		store, err := storage.DefaultStore()
+		if err != nil {
+			return fmt.Errorf("open store: %w", err)
+		}
+		names, err := store.ListProjects()
+		if err != nil {
+			return err
+		}
+		if len(names) == 0 {
+			if outputFormat == "json" {
+				fmt.Fprintln(w, "[]")
+			} else {
+				fmt.Fprintln(w, "No projects found")
+			}
+			return nil
+		}
+		opener := coordinator.NewGitOpenerAdapter(git.NewGoGitOpener())
+		coord := coordinator.New(store, opener)
+		for _, name := range names {
+			proj, err := store.LoadProject(name)
+			if err != nil {
+				continue
+			}
+			g := projectGroup{Name: name}
+			for _, ws := range coord.ListWorkspaces(proj) {
+				branch := ""
+				for _, rs := range ws.RepoStates {
+					if rs.BranchName != "" {
+						branch = rs.BranchName
+						break
+					}
+				}
+				g.Entries = append(g.Entries, listEntry{
+					Name:    ws.Name,
+					Project: name,
+					Path:    ws.Path,
+					Branch:  branch,
+				})
+			}
+			groups = append(groups, g)
+		}
+	}
+
+	if outputFormat == "json" {
+		var all []listEntry
+		for _, g := range groups {
+			all = append(all, g.Entries...)
+		}
+		if all == nil {
+			all = []listEntry{}
+		}
+		data, _ := json.MarshalIndent(all, "", "  ")
+		fmt.Fprintln(w, string(data))
+		return nil
+	}
+
+	for i, g := range groups {
+		if i > 0 {
+			fmt.Fprintln(w)
+		}
+		if len(g.Entries) == 0 {
+			fmt.Fprintf(w, "Project '%s': (no workspaces)\n", g.Name)
+			continue
+		}
+		fmt.Fprintf(w, "Workspaces in project '%s':\n\n", g.Name)
+		for _, e := range g.Entries {
+			fmt.Fprintf(w, "  %s\n", e.Name)
+			fmt.Fprintf(w, "    Path:   %s\n", e.Path)
+			fmt.Fprintf(w, "    Branch: %s\n", e.Branch)
+		}
+	}
+	return nil
+}
+
 func newListCmd(app *App, outputFormat *string) *cobra.Command {
 	return &cobra.Command{
 		Use:           "list",
@@ -244,91 +400,35 @@ func newListCmd(app *App, outputFormat *string) *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			type listEntry struct {
-				Name    string `json:"name"`
-				Project string `json:"project"`
-				Path    string `json:"path"`
-				Branch  string `json:"branch"`
-			}
-
-			var entries []listEntry
-
-			if app.Workspace != nil {
-				// Single project context
-				workspaces, err := app.ListWorkspaces()
-				if err != nil {
-					return err
-				}
-				for _, ws := range workspaces {
-					entries = append(entries, listEntry{
-						Name:    ws.ID,
-						Project: app.ProjectName,
-						Path:    ws.Path,
-						Branch:  ws.BranchName,
-					})
-				}
-			} else {
-				// No project context — list across all projects
-				store, err := storage.DefaultStore()
-				if err != nil {
-					return fmt.Errorf("open store: %w", err)
-				}
-				names, err := store.ListProjects()
-				if err != nil {
-					return err
-				}
-				opener := coordinator.NewGitOpenerAdapter(git.NewGoGitOpener())
-				coord := coordinator.New(store, opener)
-				for _, name := range names {
-					proj, err := store.LoadProject(name)
-					if err != nil {
-						continue
-					}
-					for _, ws := range coord.ListWorkspaces(proj) {
-						branch := ""
-						for _, rs := range ws.RepoStates {
-							if rs.BranchName != "" {
-								branch = rs.BranchName
-								break
-							}
-						}
-						entries = append(entries, listEntry{
-							Name:    ws.Name,
-							Project: name,
-							Path:    ws.Path,
-							Branch:  branch,
-						})
-					}
-				}
-			}
-
-			if *outputFormat == "json" {
-				if entries == nil {
-					entries = []listEntry{}
-				}
-				data, _ := json.MarshalIndent(entries, "", "  ")
-				fmt.Fprintln(cmd.OutOrStdout(), string(data))
-			} else {
-				for _, e := range entries {
-					fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\t%s\t%s\n", e.Name, e.Project, e.Path, e.Branch)
-				}
-			}
-			return nil
+			return runListWorkspaces(cmd, app, *outputFormat)
 		},
 	}
 }
 
 func newCleanupCmd(app *App) *cobra.Command {
 	return &cobra.Command{
-		Use:           "cleanup <workspace-id>",
-		Short:         "Remove a workspace",
-		Long:          "Remove a workspace and its associated worktrees. Runs any post-delete hooks configured for the project.",
-		Example:       "  ma cleanup MM-1234",
-		Args:          cobra.ExactArgs(1),
-		SilenceUsage:  true,
-		SilenceErrors: true,
+		Use:   "cleanup [workspace-id]",
+		Short: "Remove a workspace",
+		Long: `Remove a workspace and its associated worktrees. Runs any post-delete hooks configured for the project.
+
+Without arguments, infers the workspace from the current directory.`,
+		Example: `  ma cleanup MM-1234
+  ma cleanup`,
+		Args:              cobra.MaximumNArgs(1),
+		ValidArgsFunction: completeWorkspaceNames(app),
+		SilenceUsage:      true,
+		SilenceErrors:     true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return app.CleanupWorkspace(args[0])
+			id := ""
+			if len(args) > 0 {
+				id = args[0]
+			} else {
+				id = currentWorkspaceID(cmd.Context(), app)
+			}
+			if id == "" {
+				return fmt.Errorf("no workspace specified and not in a workspace directory")
+			}
+			return app.CleanupWorkspace(id)
 		},
 	}
 }

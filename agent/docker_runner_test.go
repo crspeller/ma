@@ -56,7 +56,6 @@ func TestDockerRunner_Run_CommandConstruction(t *testing.T) {
 		Image:         "test-image:latest",
 		WorkspacePath: workDir,
 		ProjectRoot:   "/project/root",
-		SessionDir:    "/sessions/ws1",
 	}
 
 	// Build the args that DockerRunner.Run() would pass to Container.Command()
@@ -75,7 +74,6 @@ func TestDockerRunner_Run_CommandConstruction(t *testing.T) {
 		"--user",
 		"-v " + workDir + ":" + workDir,
 		"-v /project/root:/project/root",
-		"-v /sessions/ws1:/home/node/.claude",
 		"-e ANTHROPIC_API_KEY",
 		"-w " + workDir,
 		"test-image:latest",

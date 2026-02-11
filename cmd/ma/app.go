@@ -12,6 +12,7 @@ import (
 
 	"github.com/christopher/co/agent"
 	"github.com/christopher/co/config"
+	"github.com/christopher/co/coordinator"
 	"github.com/christopher/co/prompt"
 	"github.com/christopher/co/sandbox"
 	"github.com/christopher/co/ticket"
@@ -23,10 +24,11 @@ type App struct {
 	Fetcher        ticket.Fetcher
 	Runner         agent.Runner // nil in production (built per-run); set in tests
 	Workspace      workspace.Manager
-	ProjectName    string // set by resolveWorkspace
-	ProjectRoot    string // set by resolveWorkspace
-	ContainerImage string // from template or config, overridable by CLI flag
-	Quiet          bool   // suppress progress output
+	Coord          *coordinator.Coordinator // for cwd workspace lookup
+	ProjectName    string                   // set by resolveWorkspace
+	ProjectRoot    string                   // set by resolveWorkspace
+	ContainerImage string                   // from template or config, overridable by CLI flag
+	Quiet          bool                     // suppress progress output
 }
 
 type RunTicketOptions struct {
@@ -60,14 +62,11 @@ func (a *App) runner(workspacePath string, imageOverride string) agent.Runner {
 		image = sandbox.DefaultImage // 4. Hardcoded default
 	}
 
-	sessionDir, _ := sandbox.SessionDir(filepath.Base(workspacePath))
-
 	return &agent.DockerRunner{
 		Container: &sandbox.Container{
 			Image:         image,
 			WorkspacePath: workspacePath,
 			ProjectRoot:   a.ProjectRoot,
-			SessionDir:    sessionDir,
 			ExtraMounts:   a.Config.Sandbox.ExtraMounts,
 			EnvVars:       a.Config.Sandbox.ExtraEnv,
 		},
@@ -429,6 +428,45 @@ Review the changes that have been made:
 4. Suggest improvements if needed
 
 Wait for the developer's questions and feedback.`
+
+func (a *App) ShowProjectOverview(ctx context.Context) error {
+	if a.Workspace == nil {
+		return fmt.Errorf("no project found; run 'ma init' first or specify a ticket ID")
+	}
+
+	fmt.Printf("Project: %s\n", a.ProjectName)
+	if a.ProjectRoot != "" {
+		fmt.Printf("Root:    %s\n", a.ProjectRoot)
+	}
+	fmt.Println()
+
+	workspaces, err := a.Workspace.List()
+	if err != nil {
+		return err
+	}
+
+	if len(workspaces) == 0 {
+		fmt.Println("No workspaces")
+		return nil
+	}
+
+	fmt.Printf("Workspaces (%d):\n", len(workspaces))
+	for _, ws := range workspaces {
+		fmt.Printf("\n  %s\n", ws.ID)
+		fmt.Printf("    Path:   %s\n", ws.Path)
+		fmt.Printf("    Branch: %s\n", ws.BranchName)
+		if sid := ws.Metadata["session_id"]; sid != "" {
+			fmt.Printf("    Session: %s\n", sid)
+		}
+		if prURLs := ws.Metadata["pr_urls"]; prURLs != "" {
+			for _, url := range strings.Split(prURLs, ",") {
+				fmt.Printf("    PR:     %s\n", url)
+			}
+		}
+	}
+
+	return nil
+}
 
 func (a *App) ShowStatus(ctx context.Context, ticketID string) error {
 	if a.Workspace == nil {

@@ -20,7 +20,6 @@ type Container struct {
 	Image         string            // Docker image (e.g. "ghcr.io/mattermost/ma-sandbox:latest")
 	WorkspacePath string            // Absolute path to workspace dir on host
 	ProjectRoot   string            // Absolute path to project root on host (for git worktree refs)
-	SessionDir    string            // Host path for persistent claude session storage
 	ExtraMounts   []string          // Additional bind mounts from config ("src:dst[:opts]")
 	EnvVars       map[string]string // Extra environment variables to forward
 }
@@ -79,10 +78,16 @@ func (c *Container) buildArgs(claudeArgs []string, interactive bool) ([]string, 
 		args = append(args, "-v", c.ProjectRoot+":"+c.ProjectRoot)
 	}
 
-	// Persistent claude sessions
-	if c.SessionDir != "" {
-		os.MkdirAll(c.SessionDir, 0755)
-		args = append(args, "-v", c.SessionDir+":/home/node/.claude")
+	// Mount host claude config so the container skips onboarding.
+	// Claude Code stores session/settings in ~/.claude/ and onboarding
+	// state in ~/.claude.json — both are needed.
+	claudeDir := filepath.Join(home, ".claude")
+	if _, err := os.Stat(claudeDir); err == nil {
+		args = append(args, "-v", claudeDir+":/home/node/.claude")
+	}
+	claudeJSON := filepath.Join(home, ".claude.json")
+	if _, err := os.Stat(claudeJSON); err == nil {
+		args = append(args, "-v", claudeJSON+":/home/node/.claude.json")
 	}
 
 	// Go caches (persistent across runs)
@@ -138,15 +143,6 @@ func (c *Container) buildArgs(claudeArgs []string, interactive bool) ([]string, 
 	args = append(args, claudeArgs...)
 
 	return args, nil
-}
-
-// SessionDir returns the host path for storing claude session data for a workspace.
-func SessionDir(workspaceName string) (string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(home, ".local", "share", "ma", "sessions", workspaceName), nil
 }
 
 func currentUID() (int, int, error) {

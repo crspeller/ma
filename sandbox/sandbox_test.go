@@ -21,7 +21,6 @@ func TestBuildArgs_BasicMounts(t *testing.T) {
 		Image:         "test-image:latest",
 		WorkspacePath: "/home/user/.co/workspaces/proj/ws1",
 		ProjectRoot:   "/home/user/project-root",
-		SessionDir:    "/home/user/.local/share/ma/sessions/ws1",
 	}
 	args, err := c.buildArgs([]string{"claude", "-p", "hello"}, false)
 	if err != nil {
@@ -48,9 +47,14 @@ func TestBuildArgs_BasicMounts(t *testing.T) {
 		t.Errorf("expected project root mount, got: %s", joined)
 	}
 
-	// Session dir mount
-	if !strings.Contains(joined, "-v /home/user/.local/share/ma/sessions/ws1:/home/node/.claude") {
-		t.Errorf("expected session dir mount, got: %s", joined)
+	// Host claude config mounts
+	claudeDir := filepath.Join(home, ".claude")
+	if !strings.Contains(joined, "-v "+claudeDir+":/home/node/.claude") {
+		t.Errorf("expected host claude config dir mount, got: %s", joined)
+	}
+	claudeJSON := filepath.Join(home, ".claude.json")
+	if !strings.Contains(joined, "-v "+claudeJSON+":/home/node/.claude.json") {
+		t.Errorf("expected host claude.json mount, got: %s", joined)
 	}
 
 	// Go caches
@@ -253,16 +257,16 @@ func TestBuildArgs_UserID(t *testing.T) {
 	}
 }
 
-func TestBuildArgs_NoSessionDir(t *testing.T) {
+func TestBuildArgs_NoClaudeConfig(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("test requires unix")
 	}
 
-	c := &Container{
-		Image:         "img",
-		WorkspacePath: "/ws",
-		SessionDir:    "", // empty
-	}
+	// Use a temp home with no .claude directory or .claude.json
+	fakeHome := t.TempDir()
+	t.Setenv("HOME", fakeHome)
+
+	c := &Container{Image: "img", WorkspacePath: "/ws"}
 	args, err := c.buildArgs([]string{"claude"}, false)
 	if err != nil {
 		t.Fatalf("buildArgs failed: %v", err)
@@ -270,21 +274,6 @@ func TestBuildArgs_NoSessionDir(t *testing.T) {
 
 	joined := strings.Join(args, " ")
 	if strings.Contains(joined, "/home/node/.claude") {
-		t.Errorf("expected no session dir mount when SessionDir is empty, got: %s", joined)
-	}
-}
-
-func TestSessionDir(t *testing.T) {
-	fakeHome := t.TempDir()
-	t.Setenv("HOME", fakeHome)
-
-	dir, err := SessionDir("MM-1234")
-	if err != nil {
-		t.Fatalf("SessionDir failed: %v", err)
-	}
-
-	expected := filepath.Join(fakeHome, ".local", "share", "ma", "sessions", "MM-1234")
-	if dir != expected {
-		t.Errorf("expected %q, got %q", expected, dir)
+		t.Errorf("expected no claude mounts when ~/.claude and ~/.claude.json do not exist, got: %s", joined)
 	}
 }

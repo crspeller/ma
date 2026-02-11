@@ -31,8 +31,8 @@ func TestRootCmd_NoArgs(t *testing.T) {
 	cmd.SetArgs([]string{})
 
 	err := cmd.Execute()
-	if err == nil {
-		t.Fatal("expected error when no args provided")
+	if err != nil {
+		t.Fatalf("expected no error when no args provided (should list), got: %v", err)
 	}
 }
 
@@ -160,14 +160,43 @@ func TestListCmd(t *testing.T) {
 	}
 
 	output := buf.String()
+	if !strings.Contains(output, "Workspaces in project") {
+		t.Errorf("expected structured output header, got %q", output)
+	}
 	if !strings.Contains(output, "MM-1") {
 		t.Errorf("expected output to contain workspace ID 'MM-1', got %q", output)
+	}
+	if !strings.Contains(output, "Path:") {
+		t.Errorf("expected output to contain 'Path:' label, got %q", output)
 	}
 	if !strings.Contains(output, "/tmp/ws/MM-1") {
 		t.Errorf("expected output to contain workspace path, got %q", output)
 	}
+	if !strings.Contains(output, "Branch:") {
+		t.Errorf("expected output to contain 'Branch:' label, got %q", output)
+	}
 	if !strings.Contains(output, "MM-1-branch") {
 		t.Errorf("expected output to contain branch name, got %q", output)
+	}
+}
+
+func TestListCmd_Empty(t *testing.T) {
+	app, _, _, _ := newTestApp()
+
+	cmd := newRootCmd(app)
+	cmd.SetArgs([]string{"list"})
+
+	var buf strings.Builder
+	cmd.SetOut(&buf)
+
+	err := cmd.Execute()
+	if err != nil {
+		t.Fatalf("Execute failed: %v", err)
+	}
+
+	output := buf.String()
+	if !strings.Contains(output, "no workspaces") {
+		t.Errorf("expected empty state message, got %q", output)
 	}
 }
 
@@ -200,7 +229,10 @@ func TestCleanupCmd_NoArgs(t *testing.T) {
 
 	err := cmd.Execute()
 	if err == nil {
-		t.Fatal("expected error when cleanup called with no args")
+		t.Fatal("expected error when cleanup called with no args and not in a workspace")
+	}
+	if !strings.Contains(err.Error(), "no workspace specified") {
+		t.Errorf("expected 'no workspace specified' error, got %q", err.Error())
 	}
 }
 
@@ -354,9 +386,10 @@ func TestStatusCmd_NoArgs(t *testing.T) {
 	cmd := newRootCmd(app)
 	cmd.SetArgs([]string{"status"})
 
+	// With no args and Workspace set, should show project overview (no error)
 	err := cmd.Execute()
-	if err == nil {
-		t.Fatal("expected error when status called with no args")
+	if err != nil {
+		t.Fatalf("expected project overview when status called with no args, got: %v", err)
 	}
 }
 
@@ -394,7 +427,10 @@ func TestDiffCmd_NoArgs(t *testing.T) {
 
 	err := cmd.Execute()
 	if err == nil {
-		t.Fatal("expected error when diff called with no args")
+		t.Fatal("expected error when diff called with no args and not in a workspace")
+	}
+	if !strings.Contains(err.Error(), "no workspace specified") {
+		t.Errorf("expected 'no workspace specified' error, got %q", err.Error())
 	}
 }
 
