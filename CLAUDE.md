@@ -11,7 +11,7 @@ Two CLIs in one module: `ma` orchestrates JIRA tickets through coding agents, `c
 
 ```
 cmd/ma/          ma CLI entry point + App orchestrator
-cmd/co/          co CLI entry point
+cmd/co/          co CLI entry point + App orchestrator
 cmd/mm-ws-setup/ Mattermost workspace setup hook (ports, config, docker/DB)
 agent/           Runner interface, ClaudeCodeRunner, DockerRunner (wraps claude CLI)
 ticket/          Fetcher interface, JIRAFetcher (REST API v3, ADF parsing)
@@ -24,7 +24,6 @@ coordinator/     Library API for worktree-based workspace management
 exitcode/        Shared exit code types for both CLIs
 internal/git/    Git abstraction (go-git); coordinator uses git.Repository/Opener directly
 internal/storage/ YAML persistence (~/.co/)
-internal/cli/    co CLI commands (App struct + DI pattern, matching ma)
 testutil/        Shared test helpers (temp repos, filesystem assertions)
 ```
 

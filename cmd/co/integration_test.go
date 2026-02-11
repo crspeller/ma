@@ -1,4 +1,4 @@
-package cli
+package main
 
 import (
 	"bytes"
@@ -35,7 +35,7 @@ func runCoInProcess(t *testing.T, dir, coHome string, args ...string) (string, s
 	opener := git.NewGoGitOpener()
 	coord := coordinator.New(store, opener)
 	app := &App{Coord: coord}
-	rootCmd := NewRootCmd(app)
+	rootCmd := newRootCmd(app)
 
 	// Capture stdout via pipe
 	origStdout := os.Stdout
@@ -1054,7 +1054,7 @@ func TestIntegration_BinarySmoke(t *testing.T) {
 	// Build binary
 	binDir := t.TempDir()
 	binary := filepath.Join(binDir, "co")
-	buildCmd := exec.Command("go", "build", "-o", binary, "../../cmd/co")
+	buildCmd := exec.Command("go", "build", "-o", binary, ".")
 	if output, err := buildCmd.CombinedOutput(); err != nil {
 		t.Fatalf("Failed to build co: %v\nOutput: %s", err, output)
 	}

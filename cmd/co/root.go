@@ -1,4 +1,4 @@
-package cli
+package main
 
 import (
 	"context"
@@ -11,8 +11,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// NewRootCmd creates and returns the fully constructed co command tree.
-func NewRootCmd(app *App) *cobra.Command {
+// newRootCmd creates and returns the fully constructed co command tree.
+func newRootCmd(app *App) *cobra.Command {
 	var (
 		projectName   string
 		fromWorkspace string

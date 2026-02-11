@@ -5,7 +5,6 @@ import (
 	"os"
 
 	"github.com/christopher/co/coordinator"
-	"github.com/christopher/co/internal/cli"
 	"github.com/christopher/co/internal/git"
 	"github.com/christopher/co/internal/storage"
 )
@@ -18,9 +17,9 @@ func main() {
 	}
 	opener := git.NewGoGitOpener()
 	coord := coordinator.New(store, opener)
-	app := &cli.App{Coord: coord}
+	app := &App{Coord: coord}
 
-	if err := cli.NewRootCmd(app).Execute(); err != nil {
+	if err := newRootCmd(app).Execute(); err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)
 	}
