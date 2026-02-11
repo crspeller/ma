@@ -10,7 +10,7 @@ ma interactive MM-12345         # drop into interactive agent session
 ma continue MM-12345 "msg"      # resume previous session with new instructions
 ```
 
-**Requires:** Go 1.22+, [Claude Code](https://docs.anthropic.com/en/docs/claude-code), Docker, JIRA API token ([generate one](https://id.atlassian.com/manage-profile/security/api-tokens))
+**Requires:** Go 1.21+, [Claude Code](https://docs.anthropic.com/en/docs/claude-code), Docker, JIRA API token ([generate one](https://id.atlassian.com/manage-profile/security/api-tokens))
 
 ## Quick Start
 
@@ -23,8 +23,9 @@ ma MM-12345                 # that's it — repos are cloned and workspace is cr
 Or configure manually (`~/.config/ma/config.yaml`):
 
 ```yaml
-jira_email: you@company.com
-jira_api_token: your-token   # or set JIRA_API_TOKEN env var
+jira_email: you@company.com       # or set JIRA_USERNAME env var
+jira_api_token: your-token        # or set JIRA_API_TOKEN env var
+jira_base_url: https://...        # or set JIRA_URL env var
 ```
 
 ## How It Works
@@ -143,9 +144,10 @@ notify_webhook: https://hooks.example.com/...
 
 # Webhook server (for ma serve)
 webhook:
-  trigger_label: ma-autofix
+  trigger_label: ma-automate
   trigger_status: Open
   allowed_prefixes: [MM, PLG]
+  secret: ""                  # HMAC webhook secret
 
 ```
 
