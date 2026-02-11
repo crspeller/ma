@@ -110,7 +110,7 @@ func resolveWorkspace(ctx context.Context, app *App, projectFlag string, ticketI
 
 		// Set container image from template
 		if prefix := ticketPrefix(ticketID); prefix != "" {
-			if dp := config.ProjectForPrefix(app.Config, prefix); dp != nil {
+			if dp := config.ProjectForPrefix(prefix); dp != nil {
 				app.ContainerImage = dp.ContainerImage
 			}
 		}

@@ -1,8 +1,11 @@
 package config
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
 )
 
 func TestDefaultProjectForPrefix_MM(t *testing.T) {
@@ -40,11 +43,17 @@ func TestDefaultProjectForPrefix_MM(t *testing.T) {
 	if dp.ContainerImage != "" {
 		t.Errorf("expected empty container image for MM, got %q", dp.ContainerImage)
 	}
+	if dp.PostRunTransition != "In Review" {
+		t.Errorf("expected post_run_transition 'In Review', got %q", dp.PostRunTransition)
+	}
 
-	// Verify inject_files
+	// Verify inject_files with resolved @CLAUDE.md content
 	claudeMD, ok := dp.InjectFiles["CLAUDE.md"]
 	if !ok {
 		t.Fatal("expected CLAUDE.md in inject_files")
+	}
+	if strings.Contains(claudeMD, "@") && len(claudeMD) < 10 {
+		t.Error("CLAUDE.md should be resolved, not a @file reference")
 	}
 	if !strings.Contains(claudeMD, "Mattermost Multi-Repo Workspace") {
 		t.Error("CLAUDE.md missing workspace layout header")
@@ -55,128 +64,13 @@ func TestDefaultProjectForPrefix_MM(t *testing.T) {
 	if !strings.Contains(claudeMD, "mattermost-ai") {
 		t.Error("CLAUDE.md missing plugin ID reference")
 	}
-}
 
-func TestDefaultProjectForPrefix_PLG(t *testing.T) {
-	dp := DefaultProjectForPrefix("PLG")
-	if dp == nil {
-		t.Fatal("expected default project for PLG prefix")
+	// Verify PromptTemplate is loaded
+	if dp.PromptTemplate == "" {
+		t.Error("expected non-empty PromptTemplate")
 	}
-	if dp.Name != "plugins" {
-		t.Errorf("expected name 'plugins', got %q", dp.Name)
-	}
-	if dp.DefaultDir != "ma-plugins" {
-		t.Errorf("expected default dir 'ma-plugins', got %q", dp.DefaultDir)
-	}
-	if len(dp.Repos) != 1 {
-		t.Fatalf("expected 1 repo, got %d", len(dp.Repos))
-	}
-	if dp.Repos[0].Name != "mattermost" {
-		t.Errorf("expected repo 'mattermost', got %q", dp.Repos[0].Name)
-	}
-	if dp.ContainerImage != "" {
-		t.Errorf("expected empty container image for PLG, got %q", dp.ContainerImage)
-	}
-
-	claudeMD, ok := dp.InjectFiles["CLAUDE.md"]
-	if !ok {
-		t.Fatal("expected CLAUDE.md in inject_files")
-	}
-	if !strings.Contains(claudeMD, "Plugin") {
-		t.Error("CLAUDE.md missing Plugin reference")
-	}
-}
-
-func TestDefaultProjectForPrefix_MOB(t *testing.T) {
-	dp := DefaultProjectForPrefix("MOB")
-	if dp == nil {
-		t.Fatal("expected default project for MOB prefix")
-	}
-	if dp.Name != "mobile" {
-		t.Errorf("expected name 'mobile', got %q", dp.Name)
-	}
-	if dp.DefaultDir != "ma-mobile" {
-		t.Errorf("expected default dir 'ma-mobile', got %q", dp.DefaultDir)
-	}
-	if len(dp.Repos) != 1 {
-		t.Fatalf("expected 1 repo, got %d", len(dp.Repos))
-	}
-	if dp.Repos[0].Name != "mattermost-mobile" {
-		t.Errorf("expected repo 'mattermost-mobile', got %q", dp.Repos[0].Name)
-	}
-	if dp.ContainerImage != "ghcr.io/mattermost/ma-sandbox:mobile" {
-		t.Errorf("expected mobile container image, got %q", dp.ContainerImage)
-	}
-
-	claudeMD, ok := dp.InjectFiles["CLAUDE.md"]
-	if !ok {
-		t.Fatal("expected CLAUDE.md in inject_files")
-	}
-	if !strings.Contains(claudeMD, "Mobile") {
-		t.Error("CLAUDE.md missing Mobile reference")
-	}
-}
-
-func TestDefaultProjectForPrefix_WEB(t *testing.T) {
-	dp := DefaultProjectForPrefix("WEB")
-	if dp == nil {
-		t.Fatal("expected default project for WEB prefix")
-	}
-	if dp.Name != "webapp" {
-		t.Errorf("expected name 'webapp', got %q", dp.Name)
-	}
-	if dp.DefaultDir != "ma-webapp" {
-		t.Errorf("expected default dir 'ma-webapp', got %q", dp.DefaultDir)
-	}
-	if len(dp.Repos) != 1 {
-		t.Fatalf("expected 1 repo, got %d", len(dp.Repos))
-	}
-	if dp.Repos[0].Name != "mattermost" {
-		t.Errorf("expected repo 'mattermost', got %q", dp.Repos[0].Name)
-	}
-	if dp.ContainerImage != "" {
-		t.Errorf("expected empty container image for WEB, got %q", dp.ContainerImage)
-	}
-
-	claudeMD, ok := dp.InjectFiles["CLAUDE.md"]
-	if !ok {
-		t.Fatal("expected CLAUDE.md in inject_files")
-	}
-	if !strings.Contains(claudeMD, "Webapp") {
-		t.Error("CLAUDE.md missing Webapp reference")
-	}
-}
-
-func TestDefaultProjectForPrefix_DOC(t *testing.T) {
-	dp := DefaultProjectForPrefix("DOC")
-	if dp == nil {
-		t.Fatal("expected default project for DOC prefix")
-	}
-	if dp.Name != "docs" {
-		t.Errorf("expected name 'docs', got %q", dp.Name)
-	}
-	if dp.DefaultDir != "ma-docs" {
-		t.Errorf("expected default dir 'ma-docs', got %q", dp.DefaultDir)
-	}
-	if len(dp.Repos) != 1 {
-		t.Fatalf("expected 1 repo, got %d", len(dp.Repos))
-	}
-	if dp.Repos[0].Name != "mattermost-developer-documentation" {
-		t.Errorf("expected repo 'mattermost-developer-documentation', got %q", dp.Repos[0].Name)
-	}
-	if dp.ContainerImage != "" {
-		t.Errorf("expected empty container image for DOC, got %q", dp.ContainerImage)
-	}
-
-	claudeMD, ok := dp.InjectFiles["CLAUDE.md"]
-	if !ok {
-		t.Fatal("expected CLAUDE.md in inject_files")
-	}
-	if !strings.Contains(claudeMD, "Docs") {
-		t.Error("CLAUDE.md missing Docs reference")
-	}
-	if !strings.Contains(claudeMD, "hugo") {
-		t.Error("CLAUDE.md missing hugo reference")
+	if !strings.Contains(dp.PromptTemplate, "Contribution Guidelines") {
+		t.Error("PromptTemplate missing Contribution Guidelines section")
 	}
 }
 
@@ -201,125 +95,136 @@ func TestDefaultProjectForPrefix_Lowercase(t *testing.T) {
 	}
 }
 
-func TestProjectForPrefix_CustomOverridesBuiltin(t *testing.T) {
-	cfg := &Config{
-		Projects: map[string]*ProjectTemplate{
-			"MM": {
-				Name:       "custom-mm",
-				DefaultDir: "my-custom-mm",
-				Repos:      []TemplateRepo{{CloneURL: "git@example.com:mm.git", Name: "mm"}},
-			},
+func TestLoadTemplate_FileRef(t *testing.T) {
+	fsys := fstest.MapFS{
+		"myproj/template.yaml": &fstest.MapFile{
+			Data: []byte(`name: test-project
+root_dir: test-dir
+repos:
+  - url: git@example.com:test.git
+    name: test
+inject_files:
+  CLAUDE.md: "@CLAUDE.md"
+`),
+		},
+		"myproj/CLAUDE.md": &fstest.MapFile{
+			Data: []byte("# Test Project\nThis is the resolved content."),
 		},
 	}
-	dp := ProjectForPrefix(cfg, "MM")
-	if dp == nil {
+
+	pt, err := loadTemplate(fsys, "myproj")
+	if err != nil {
+		t.Fatalf("loadTemplate failed: %v", err)
+	}
+
+	if pt.Name != "test-project" {
+		t.Errorf("expected name 'test-project', got %q", pt.Name)
+	}
+
+	claudeMD, ok := pt.InjectFiles["CLAUDE.md"]
+	if !ok {
+		t.Fatal("expected CLAUDE.md in inject_files")
+	}
+	if claudeMD != "# Test Project\nThis is the resolved content." {
+		t.Errorf("expected resolved content, got %q", claudeMD)
+	}
+}
+
+func TestLoadTemplate_PromptTemplate(t *testing.T) {
+	fsys := fstest.MapFS{
+		"myproj/template.yaml": &fstest.MapFile{
+			Data: []byte(`name: test-project
+root_dir: test-dir
+repos:
+  - url: git@example.com:test.git
+    name: test
+`),
+		},
+		"myproj/prompt.md.tmpl": &fstest.MapFile{
+			Data: []byte("## Task: {{.Ticket.ID}}\nDo the work."),
+		},
+	}
+
+	pt, err := loadTemplate(fsys, "myproj")
+	if err != nil {
+		t.Fatalf("loadTemplate failed: %v", err)
+	}
+
+	if pt.PromptTemplate == "" {
+		t.Fatal("expected non-empty PromptTemplate")
+	}
+	if pt.PromptTemplate != "## Task: {{.Ticket.ID}}\nDo the work." {
+		t.Errorf("unexpected PromptTemplate content: %q", pt.PromptTemplate)
+	}
+}
+
+func TestLoadTemplate_NoPromptTemplate(t *testing.T) {
+	fsys := fstest.MapFS{
+		"myproj/template.yaml": &fstest.MapFile{
+			Data: []byte(`name: test-project
+root_dir: test-dir
+repos:
+  - url: git@example.com:test.git
+    name: test
+`),
+		},
+	}
+
+	pt, err := loadTemplate(fsys, "myproj")
+	if err != nil {
+		t.Fatalf("loadTemplate failed: %v", err)
+	}
+
+	if pt.PromptTemplate != "" {
+		t.Errorf("expected empty PromptTemplate when no file exists, got %q", pt.PromptTemplate)
+	}
+}
+
+func TestProjectForPrefix_DiskOverridesEmbedded(t *testing.T) {
+	// Create a temporary disk template that overrides the embedded MM template.
+	dir := t.TempDir()
+	mmDir := filepath.Join(dir, "MM")
+	if err := os.MkdirAll(mmDir, 0755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+
+	templateYAML := `name: custom-mattermost
+root_dir: custom-mm
+repos:
+  - url: git@example.com:custom.git
+    name: custom
+`
+	if err := os.WriteFile(filepath.Join(mmDir, "template.yaml"), []byte(templateYAML), 0644); err != nil {
+		t.Fatalf("write template.yaml: %v", err)
+	}
+
+	// Override the templates dir for this test.
+	old := TemplatesDir
+	TemplatesDir = dir
+	defer func() { TemplatesDir = old }()
+
+	pt := ProjectForPrefix("MM")
+	if pt == nil {
 		t.Fatal("expected project for MM prefix")
 	}
-	if dp.Name != "custom-mm" {
-		t.Errorf("expected custom override name 'custom-mm', got %q", dp.Name)
-	}
-	if len(dp.Repos) != 1 || dp.Repos[0].Name != "mm" {
-		t.Errorf("unexpected repos: %v", dp.Repos)
+	if pt.Name != "custom-mattermost" {
+		t.Errorf("expected disk override name 'custom-mattermost', got %q", pt.Name)
 	}
 }
 
-func TestProjectForPrefix_FallsBackToBuiltin(t *testing.T) {
-	cfg := &Config{}
-	dp := ProjectForPrefix(cfg, "MM")
-	if dp == nil {
-		t.Fatal("expected built-in project for MM prefix")
-	}
-	if dp.Name != "mattermost" {
-		t.Errorf("expected built-in name 'mattermost', got %q", dp.Name)
-	}
-}
+func TestProjectForPrefix_FallsBackToEmbedded(t *testing.T) {
+	// Point to an empty disk templates dir — should fall back to embedded.
+	dir := t.TempDir()
 
-func TestProjectForPrefix_NilConfig(t *testing.T) {
-	dp := ProjectForPrefix(nil, "MM")
-	if dp == nil {
-		t.Fatal("expected built-in project for MM prefix with nil config")
-	}
-	if dp.Name != "mattermost" {
-		t.Errorf("expected 'mattermost', got %q", dp.Name)
-	}
-}
+	old := TemplatesDir
+	TemplatesDir = dir
+	defer func() { TemplatesDir = old }()
 
-func TestProjectForPrefix_CustomWithClaudeMD(t *testing.T) {
-	cfg := &Config{
-		Projects: map[string]*ProjectTemplate{
-			"MYAPP": {
-				Name:       "my-app",
-				DefaultDir: "my-app",
-				Repos:      []TemplateRepo{{CloneURL: "git@example.com:app.git", Name: "app"}},
-				ClaudeMD:   "# My App\nCustom instructions.",
-			},
-		},
+	pt := ProjectForPrefix("MM")
+	if pt == nil {
+		t.Fatal("expected embedded project for MM prefix")
 	}
-	dp := ProjectForPrefix(cfg, "MYAPP")
-	if dp == nil {
-		t.Fatal("expected project for MYAPP prefix")
-	}
-	if dp.Name != "my-app" {
-		t.Errorf("expected name 'my-app', got %q", dp.Name)
-	}
-	claudeMD, ok := dp.InjectFiles["CLAUDE.md"]
-	if !ok {
-		t.Fatal("expected CLAUDE.md in inject_files from claude_md shorthand")
-	}
-	if claudeMD != "# My App\nCustom instructions." {
-		t.Errorf("unexpected CLAUDE.md content: %q", claudeMD)
-	}
-}
-
-func TestProjectForPrefix_ClaudeMDDoesNotOverrideInjectFiles(t *testing.T) {
-	cfg := &Config{
-		Projects: map[string]*ProjectTemplate{
-			"TEST": {
-				Name:        "test-proj",
-				DefaultDir:  "test-proj",
-				Repos:       []TemplateRepo{{CloneURL: "git@example.com:test.git", Name: "test"}},
-				InjectFiles: map[string]string{"CLAUDE.md": "explicit content"},
-				ClaudeMD:    "shorthand content",
-			},
-		},
-	}
-	dp := ProjectForPrefix(cfg, "TEST")
-	if dp == nil {
-		t.Fatal("expected project for TEST prefix")
-	}
-	if dp.InjectFiles["CLAUDE.md"] != "explicit content" {
-		t.Errorf("inject_files CLAUDE.md should take priority, got %q", dp.InjectFiles["CLAUDE.md"])
-	}
-}
-
-func TestProjectForPrefix_CustomWithContainerImage(t *testing.T) {
-	cfg := &Config{
-		Projects: map[string]*ProjectTemplate{
-			"MYAPP": {
-				Name:           "my-app",
-				DefaultDir:     "my-app",
-				Repos:          []TemplateRepo{{CloneURL: "git@example.com:app.git", Name: "app"}},
-				ContainerImage: "ghcr.io/myorg/my-sandbox:latest",
-			},
-		},
-	}
-	dp := ProjectForPrefix(cfg, "MYAPP")
-	if dp == nil {
-		t.Fatal("expected project for MYAPP prefix")
-	}
-	if dp.ContainerImage != "ghcr.io/myorg/my-sandbox:latest" {
-		t.Errorf("expected container image 'ghcr.io/myorg/my-sandbox:latest', got %q", dp.ContainerImage)
-	}
-}
-
-func TestProjectForPrefix_UnknownPrefix(t *testing.T) {
-	cfg := &Config{
-		Projects: map[string]*ProjectTemplate{
-			"MYAPP": {Name: "my-app", DefaultDir: "my-app"},
-		},
-	}
-	dp := ProjectForPrefix(cfg, "NOPE")
-	if dp != nil {
-		t.Errorf("expected nil for unknown prefix, got %+v", dp)
+	if pt.Name != "mattermost" {
+		t.Errorf("expected embedded name 'mattermost', got %q", pt.Name)
 	}
 }

@@ -1,0 +1,19 @@
+name: mattermost
+description: Mattermost server and plugin development
+root_dir: ma-mattermost
+repos:
+  - url: git@github.com:mattermost/mattermost.git
+    name: mattermost
+  - url: git@github.com:mattermost/mattermost-plugin-agents.git
+    name: mattermost-plugin-agents
+  - url: git@github.com:mattermost/enterprise.git
+    name: enterprise
+copy_paths:
+  - server/config/config.json
+inject_files:
+  CLAUDE.md: "@CLAUDE.md"
+post_create_hooks:
+  - mm-ws-setup
+post_delete_hooks:
+  - mm-ws-setup --cleanup
+post_run_transition: "In Review"

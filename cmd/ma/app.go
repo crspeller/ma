@@ -139,26 +139,25 @@ func (a *App) RunTicketWithResult(ctx context.Context, opts RunTicketOptions) (*
 	if !a.Quiet {
 		fmt.Fprintf(os.Stderr, "Building prompt...\n")
 	}
-	promptOpts := prompt.Options{AutoPR: opts.AutoPR}
+	promptData := prompt.Data{Ticket: tk, AutoPR: opts.AutoPR}
 	if repos, err := listRepoDirs(ws.Path); err == nil {
-		promptOpts.Repos = repos
+		promptData.Repos = repos
 	}
-
-	// Load project-specific prompt config
-	if dp := defaultProjectForTicket(opts.TicketID); dp != nil {
-		promptOpts.ContribGuidelines = dp.ContribGuidelines
-		promptOpts.PreCommitChecks = dp.PreCommitChecks
-		promptOpts.DraftPR = dp.DraftPR
-		promptOpts.MultiRepo = len(dp.Repos) > 1
-		promptOpts.PRTemplate = loadPRTemplate(ws.Path, promptOpts.Repos, dp.PRTemplatePath)
-	}
-
-	// Always include JIRA link when auto-PR
 	if opts.AutoPR && a.Config.JIRABaseURL != "" {
-		promptOpts.TicketURL = fmt.Sprintf("%s/browse/%s", a.Config.JIRABaseURL, opts.TicketID)
+		promptData.TicketURL = fmt.Sprintf("%s/browse/%s", a.Config.JIRABaseURL, opts.TicketID)
 	}
 
-	p := prompt.Build(tk, promptOpts)
+	// Use project-specific prompt template if available
+	var promptTmpl string
+	if dp := projectForTicket(opts.TicketID); dp != nil {
+		promptTmpl = dp.PromptTemplate
+	}
+
+	p, err := prompt.Render(promptTmpl, promptData)
+	if err != nil {
+		return &RunResult{TicketID: opts.TicketID, WorkspacePath: ws.Path, Error: err.Error()},
+			exitcode.Wrap(exitcode.GeneralError, fmt.Errorf("render prompt: %w", err))
+	}
 
 	// Run agent
 	if !a.Quiet {
@@ -228,7 +227,14 @@ func (a *App) RunTicket(ctx context.Context, opts RunTicketOptions) error {
 		if err != nil {
 			return exitcode.Wrap(exitcode.TicketFetchError, fmt.Errorf("fetch ticket: %w", err))
 		}
-		p := prompt.Build(tk, prompt.Options{AutoPR: opts.AutoPR})
+		var promptTmpl string
+		if dp := projectForTicket(opts.TicketID); dp != nil {
+			promptTmpl = dp.PromptTemplate
+		}
+		p, err := prompt.Render(promptTmpl, prompt.Data{Ticket: tk, AutoPR: opts.AutoPR})
+		if err != nil {
+			return fmt.Errorf("render prompt: %w", err)
+		}
 		if opts.OutputJSON {
 			out := struct {
 				Ticket  string `json:"ticket"`
@@ -294,7 +300,7 @@ func (a *App) postRunActions(ctx context.Context, opts RunTicketOptions, result 
 	}
 
 	// 3. Transition JIRA ticket (if configured and PR was created)
-	dp := defaultProjectForTicket(opts.TicketID)
+	dp := projectForTicket(opts.TicketID)
 	if dp != nil && dp.PostRunTransition != "" && len(result.PRURLs) > 0 && a.Fetcher != nil {
 		if err := a.Fetcher.TransitionTicket(ctx, opts.TicketID, dp.PostRunTransition); err != nil {
 			slog.Warn("failed to transition JIRA ticket", "error", err)
@@ -314,28 +320,14 @@ func formatJIRAComment(result *RunResult) string {
 	return b.String()
 }
 
-// defaultProjectForTicket returns the ProjectTemplate matching the ticket prefix, or nil.
-func defaultProjectForTicket(ticketID string) *config.ProjectTemplate {
+// projectForTicket returns the ProjectTemplate matching the ticket prefix, or nil.
+// Checks disk templates first, then embedded defaults.
+func projectForTicket(ticketID string) *config.ProjectTemplate {
 	prefix := ticketPrefix(ticketID)
 	if prefix == "" {
 		return nil
 	}
-	return config.DefaultProjectForPrefix(prefix)
-}
-
-// loadPRTemplate reads the PR template from the first repo that has it.
-func loadPRTemplate(wsPath string, repos []string, tmplRelPath string) string {
-	if tmplRelPath == "" {
-		return ""
-	}
-	for _, repo := range repos {
-		path := filepath.Join(wsPath, repo, tmplRelPath)
-		data, err := os.ReadFile(path)
-		if err == nil {
-			return string(data)
-		}
-	}
-	return ""
+	return config.ProjectForPrefix(prefix)
 }
 
 func (a *App) continueTicket(ctx context.Context, opts RunTicketOptions) error {
@@ -398,11 +390,18 @@ func (a *App) interactiveTicket(ctx context.Context, opts RunTicketOptions) erro
 
 	runner := a.runner(ws.Path, opts.SandboxImage)
 
-	promptOpts := prompt.Options{AutoPR: opts.AutoPR}
+	promptData := prompt.Data{Ticket: tk, AutoPR: opts.AutoPR}
 	if repos, err := listRepoDirs(ws.Path); err == nil {
-		promptOpts.Repos = repos
+		promptData.Repos = repos
 	}
-	p := prompt.Build(tk, promptOpts)
+	var promptTmpl string
+	if dp := projectForTicket(opts.TicketID); dp != nil {
+		promptTmpl = dp.PromptTemplate
+	}
+	p, err := prompt.Render(promptTmpl, promptData)
+	if err != nil {
+		return fmt.Errorf("render prompt: %w", err)
+	}
 
 	return runner.Interactive(ctx, ws.Path, "", p)
 }

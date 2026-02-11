@@ -340,55 +340,6 @@ another_field: 42
 	}
 }
 
-func TestLoadFrom_WithProjects(t *testing.T) {
-	t.Setenv("JIRA_API_TOKEN", "")
-	dir := t.TempDir()
-	path := filepath.Join(dir, "config.yaml")
-
-	content := `jira_email: test@example.com
-projects:
-  MYAPP:
-    name: my-app
-    root_dir: my-app
-    repos:
-      - url: git@example.com:app.git
-        name: app
-    claude_md: "# My App"
-    container_image: my-image:latest
-`
-	if err := os.WriteFile(path, []byte(content), 0644); err != nil {
-		t.Fatalf("write config: %v", err)
-	}
-
-	cfg, err := LoadFrom(path)
-	if err != nil {
-		t.Fatalf("LoadFrom failed: %v", err)
-	}
-
-	if cfg.Projects == nil {
-		t.Fatal("expected projects map to be populated")
-	}
-	cp, ok := cfg.Projects["MYAPP"]
-	if !ok {
-		t.Fatal("expected MYAPP in projects")
-	}
-	if cp.Name != "my-app" {
-		t.Errorf("expected name 'my-app', got %q", cp.Name)
-	}
-	if cp.DefaultDir != "my-app" {
-		t.Errorf("expected root_dir 'my-app', got %q", cp.DefaultDir)
-	}
-	if len(cp.Repos) != 1 || cp.Repos[0].CloneURL != "git@example.com:app.git" {
-		t.Errorf("unexpected repos: %v", cp.Repos)
-	}
-	if cp.ClaudeMD != "# My App" {
-		t.Errorf("expected claude_md '# My App', got %q", cp.ClaudeMD)
-	}
-	if cp.ContainerImage != "my-image:latest" {
-		t.Errorf("expected container_image 'my-image:latest', got %q", cp.ContainerImage)
-	}
-}
-
 func TestLoadFrom_WithProjectRoots(t *testing.T) {
 	t.Setenv("JIRA_API_TOKEN", "")
 	dir := t.TempDir()
@@ -416,54 +367,6 @@ project_roots:
 	}
 	if cfg.ProjectRoots["plugins"] != "/my/plugins" {
 		t.Errorf("expected plugins root '/my/plugins', got %q", cfg.ProjectRoots["plugins"])
-	}
-}
-
-func TestLoadFrom_ProjectsWithHooksAndInjectFiles(t *testing.T) {
-	t.Setenv("JIRA_API_TOKEN", "")
-	dir := t.TempDir()
-	path := filepath.Join(dir, "config.yaml")
-
-	content := `projects:
-  CUSTOM:
-    name: custom
-    root_dir: custom-dir
-    repos:
-      - url: git@example.com:repo.git
-        name: repo
-    copy_paths:
-      - config/dev.yaml
-    inject_files:
-      CLAUDE.md: "# Custom"
-    post_create_hooks:
-      - ./setup.sh
-    post_delete_hooks:
-      - ./cleanup.sh
-`
-	if err := os.WriteFile(path, []byte(content), 0644); err != nil {
-		t.Fatalf("write config: %v", err)
-	}
-
-	cfg, err := LoadFrom(path)
-	if err != nil {
-		t.Fatalf("LoadFrom failed: %v", err)
-	}
-
-	cp := cfg.Projects["CUSTOM"]
-	if cp == nil {
-		t.Fatal("expected CUSTOM in projects")
-	}
-	if len(cp.CopyPaths) != 1 || cp.CopyPaths[0] != "config/dev.yaml" {
-		t.Errorf("unexpected copy_paths: %v", cp.CopyPaths)
-	}
-	if cp.InjectFiles["CLAUDE.md"] != "# Custom" {
-		t.Errorf("unexpected inject_files: %v", cp.InjectFiles)
-	}
-	if len(cp.PostCreateHooks) != 1 || cp.PostCreateHooks[0] != "./setup.sh" {
-		t.Errorf("unexpected post_create_hooks: %v", cp.PostCreateHooks)
-	}
-	if len(cp.PostDeleteHooks) != 1 || cp.PostDeleteHooks[0] != "./cleanup.sh" {
-		t.Errorf("unexpected post_delete_hooks: %v", cp.PostDeleteHooks)
 	}
 }
 

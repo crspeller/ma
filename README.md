@@ -108,12 +108,16 @@ Ticket prefixes auto-select a project template. On first run, `ma` clones repos 
 | Prefix | Project | Repos | Container |
 |--------|---------|-------|-----------|
 | `MM` | mattermost | mattermost, enterprise, plugin-agents | default |
-| `PLG` | plugins | mattermost | default |
-| `MOB` | mobile | mattermost-mobile | `ma-sandbox:mobile` |
-| `WEB` | webapp | mattermost | default |
-| `DOC` | docs | mattermost-developer-documentation | default |
 
-Each template includes a tailored `CLAUDE.md` with workspace layout, build commands, and project-specific guidance injected into the workspace.
+The MM template is built-in (embedded via `go:embed`). Each template is a directory containing:
+
+- `template.yaml` — project metadata (repos, hooks, copy_paths, inject_files)
+- `CLAUDE.md` — workspace instructions injected into each workspace
+- `prompt.md.tmpl` — Go `text/template` for the agent prompt (contribution guidelines, pre-commit checks, PR instructions all live here)
+
+### Custom Templates
+
+Create templates at `~/.config/ma/templates/{PREFIX}/` with the same structure. Disk templates override built-in defaults. In `template.yaml`, `inject_files` values prefixed with `@` reference sibling files (e.g. `CLAUDE.md: "@CLAUDE.md"`).
 
 ## Configuration
 
@@ -143,24 +147,7 @@ webhook:
   trigger_status: Open
   allowed_prefixes: [MM, PLG]
 
-# Custom project templates
-projects:
-  MYAPP:
-    name: my-app
-    root_dir: my-app-dev
-    repos:
-      - url: git@github.com:org/my-app.git
-        name: my-app
-    claude_md: |
-      # My App Workspace
-      Build: make build
-      Test: make test
-    container_image: ghcr.io/org/my-sandbox:latest
-    post_create_hooks:
-      - ./setup-dev.sh
 ```
-
-Custom projects are checked before built-in templates, so you can override any prefix.
 
 ## Development
 

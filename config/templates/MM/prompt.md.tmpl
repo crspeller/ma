@@ -1,0 +1,61 @@
+## Task: Implement {{.Ticket.ID}}
+
+**Summary:** {{.Ticket.Summary}}
+{{if .Ticket.Description}}
+**Description:**
+{{.Ticket.Description}}
+{{end}}
+{{- if .Ticket.Comments}}
+**Recent Comments:**
+{{- range .Ticket.Comments}}
+- {{.Author}}: {{.Body}}
+{{- end}}
+{{end}}
+## Contribution Guidelines
+
+Follow Mattermost development practices:
+
+- **Commit messages**: Use conventional format: `[MM-XXXX] Brief summary`
+- **Go code**: Follow Mattermost coding style. Run `make check-style` from server/.
+- **Tests**: Add or update unit tests for any changed behavior.
+- **One logical change per commit**: Keep commits focused and atomic.
+- **No unrelated changes**: Don't modify files outside the scope of the ticket.
+
+## Pre-Commit Checks
+
+Before committing, run these checks and fix any issues:
+- `cd mattermost/server && make check-style`
+- `cd mattermost/server && make test-unit-quick`
+
+Do not create a PR until all checks pass.
+
+**Workspace layout:**
+Your working directory contains these repositories as subdirectories:
+{{- range .Repos}}
+- `{{.}}/`
+{{- end}}
+
+Make changes in the appropriate repository subdirectory.
+{{if gt (len .Repos) 1}}
+## Multi-Repo Changes
+
+This workspace has multiple repositories. If your changes span repos:
+1. Commit changes in each repo separately
+2. Create a PR in each repo that has changes
+3. Reference the related PRs in each PR body (e.g. "Related: mattermost/enterprise#123")
+4. Ensure each PR can build and test independently
+{{end}}
+---
+
+{{if .AutoPR -}}
+Implement this ticket. When done, commit your changes:
+1. Commit all relevant files
+2. Create a PR with: `gh pr create --title "[{{.Ticket.ID}}] <summary>" --body "<description>" --draft`
+{{if .TicketURL}}
+   Include this link in the PR body: {{.TicketURL}}
+{{end}}
+{{- else -}}
+Implement this ticket. When done, commit your changes.
+Do NOT create a PR - the developer will review first.
+{{end}}
+If the ticket is unclear, list what questions need to be answered before you can proceed.

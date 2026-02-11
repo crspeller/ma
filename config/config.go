@@ -9,17 +9,16 @@ import (
 )
 
 type Config struct {
-	JIRAEmail      string                      `yaml:"jira_email"`
-	JIRAAPIToken   string                      `yaml:"jira_api_token"`
-	JIRABaseURL    string                      `yaml:"jira_base_url"`
-	Agent          string                      `yaml:"agent"`
-	MattermostRoot string                      `yaml:"mattermost_root,omitempty"` // backward compat; use project_roots instead
-	Sandbox        SandboxConfig               `yaml:"sandbox,omitempty"`
-	ProjectRoots   map[string]string           `yaml:"project_roots,omitempty"`  // project name → root dir override
-	Projects       map[string]*ProjectTemplate `yaml:"projects,omitempty"`       // ticket prefix → custom project template
-	LogJSON        bool                        `yaml:"log_json,omitempty"`       // force JSON log output
-	NotifyWebhook  string                      `yaml:"notify_webhook,omitempty"` // URL for completion notifications
-	Webhook        WebhookConfig               `yaml:"webhook,omitempty"`
+	JIRAEmail      string            `yaml:"jira_email"`
+	JIRAAPIToken   string            `yaml:"jira_api_token"`
+	JIRABaseURL    string            `yaml:"jira_base_url"`
+	Agent          string            `yaml:"agent"`
+	MattermostRoot string            `yaml:"mattermost_root,omitempty"` // backward compat; use project_roots instead
+	Sandbox        SandboxConfig     `yaml:"sandbox,omitempty"`
+	ProjectRoots   map[string]string `yaml:"project_roots,omitempty"`  // project name → root dir override
+	LogJSON        bool              `yaml:"log_json,omitempty"`       // force JSON log output
+	NotifyWebhook  string            `yaml:"notify_webhook,omitempty"` // URL for completion notifications
+	Webhook        WebhookConfig     `yaml:"webhook,omitempty"`
 }
 
 // WebhookConfig holds settings for the JIRA webhook receiver (ma serve).

@@ -15,8 +15,9 @@ cmd/co/          co CLI entry point + App orchestrator
 cmd/mm-ws-setup/ Mattermost workspace setup hook (ports, config, docker/DB)
 agent/           Runner interface, ClaudeCodeRunner, DockerRunner (wraps claude CLI)
 ticket/          Fetcher interface, JIRAFetcher (REST API v3, ADF parsing)
-prompt/          Build() — markdown prompt from ticket context
+prompt/          Render() — Go text/template prompt rendering from ticket context
 config/          Config loading (~/.config/ma/config.yaml), env overrides, project templates
+config/templates/ Embedded project templates (MM); loaded via go:embed
 sandbox/         Docker container lifecycle (image pull, run command building)
 docker/          Dockerfiles for sandbox images (base + mobile variant)
 workspace/       Manager interface, CoordinatorManager (bridges to coordinator)
@@ -46,13 +47,17 @@ Bare `ma` shows a dashboard; `ma <ticket-id>` is shorthand for `ma run <ticket-i
 The `App` struct in `cmd/ma/app.go` wires config, fetcher, runner, and workspace manager. Both CLIs use the same DI pattern: an `App` struct holds dependencies, `NewRootCmd(app)` constructs the command tree, and subcommands are created via constructor functions (not `init()`). Both CLIs support `--output json` (`-o`), `--quiet` (`-q`), `SilenceUsage/SilenceErrors`, and shared `exitcode` package for structured exit codes.
 
 ### Auto-setup from ticket prefix
-When no `--project` flag is given and cwd is not in a project, `resolveWorkspace` extracts the ticket prefix (e.g. "MM" from "MM-1234") and looks up a project template via `config.ProjectForPrefix(cfg, prefix)`. This checks custom projects from user config first, then built-in defaults in `config/defaults.go`. If found, it clones repos, initializes the project via the coordinator, and configures hooks/copy_paths/inject_files.
+When no `--project` flag is given and cwd is not in a project, `resolveWorkspace` extracts the ticket prefix (e.g. "MM" from "MM-1234") and looks up a project template via `config.ProjectForPrefix(prefix)`. This checks user disk templates first (`~/.config/ma/templates/{PREFIX}/`), then built-in embedded defaults. If found, it clones repos, initializes the project via the coordinator, and configures hooks/copy_paths/inject_files.
 
-**Built-in templates:** MM (mattermost), PLG (plugins), MOB (mobile), WEB (webapp), DOC (docs). Each has its own CLAUDE.md, repos, and optional container image.
+**Built-in template:** MM (mattermost) — embedded via `go:embed` from `config/templates/MM/`. Includes `template.yaml`, `CLAUDE.md`, and `prompt.md.tmpl`.
 
 **Root directory resolution** (`resolveRootPath`): `config.ProjectRoots[name]` > `config.MattermostRoot` (backward compat for "mattermost") > `~/dp.DefaultDir`.
 
-**Custom project templates** can be defined in `~/.config/ma/config.yaml` under `projects:` map using `config.ProjectTemplate` (same type as built-in defaults). The `claude_md` shorthand populates `inject_files["CLAUDE.md"]`. Custom projects are checked before built-in defaults, allowing overrides. Command aliases: `ls`/`list`, `rm`/`cleanup`/`delete` work in both CLIs.
+**User templates** can be created at `~/.config/ma/templates/{PREFIX}/` with the same directory structure as built-in templates (template.yaml + optional files). Disk templates override embedded defaults for the same prefix. In template.yaml, `inject_files` values prefixed with `@` reference sibling files (e.g. `"@CLAUDE.md"`).
+
+**Prompt templates:** Each project template can include a `prompt.md.tmpl` — a Go `text/template` rendered with ticket data (`.Ticket`, `.AutoPR`, `.Repos`, `.TicketURL`). Project-specific instructions (contrib guidelines, pre-commit checks, PR format) live directly in the template. If no prompt template exists, a generic default is used.
+
+Command aliases: `ls`/`list`, `rm`/`cleanup`/`delete` work in both CLIs.
 
 ## Key interfaces
 - `agent.Runner` — `Run()`, `Continue()`, `Interactive()` (impl: ClaudeCodeRunner)

@@ -60,7 +60,7 @@ func ensureDefaultProject(ctx context.Context, cfg *config.Config, ticketID stri
 		return "", nil
 	}
 
-	dp := config.ProjectForPrefix(cfg, prefix)
+	dp := config.ProjectForPrefix(prefix)
 	if dp == nil {
 		return "", nil
 	}
